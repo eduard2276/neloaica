@@ -106,6 +106,7 @@ class PartsSectionWidget(QWidget):
         self.title = title
         self.all_parts = []
         self.selected_parts = []
+        self._row_seq = 0
         self.setup_ui()
         self.load_data()
 
@@ -164,10 +165,9 @@ class PartsSectionWidget(QWidget):
         self.part_combo.clear()
         self.part_combo.addItem("Select a part", None)
 
-        # Add parts that are not in selected list
+        # Every catalog part stays in the dropdown so it can be added again.
         for part in self.all_parts:
-            if part["id"] not in self.selected_parts:
-                self.part_combo.addItem(part["part_name"], part["id"])
+            self.part_combo.addItem(part["part_name"], part["id"])
 
         if not restore_state:
             self.update_list_style()
@@ -190,12 +190,19 @@ class PartsSectionWidget(QWidget):
                 self.part_combo.setCurrentIndex(0)
                 self.part_combo.blockSignals(False)
 
-    def add_part(self, part: dict):
-        """Add a part to the selected list."""
-        if part["id"] in self.selected_parts:
-            return  # Already in list
+    def _next_row_id(self) -> int:
+        """Return a new id that identifies one line, not the catalog part."""
+        self._row_seq += 1
+        return self._row_seq
 
-        # Add to selected parts
+    def add_part(self, part: dict):
+        """Add a part to the selected list.
+
+        The same catalog part may be added more than once. It stays in the
+        dropdown. Each line has its own ``row_id`` so removing one line does
+        not remove the other copies.
+        """
+        row_id = self._next_row_id()
         self.selected_parts.append(part["id"])
 
         # Create list item
@@ -204,6 +211,8 @@ class PartsSectionWidget(QWidget):
         item_widget.setStyleSheet(
             "#partItem, #partItem * { background-color: white; } #partItem { border-bottom: 1px solid #bdc3c7; }"
         )
+        item_widget.setProperty("row_id", row_id)
+        item_widget.setProperty("part_id", part["id"])
         item_layout = QHBoxLayout(item_widget)
         item_layout.setContentsMargins(10, 8, 10, 8)
 
@@ -213,7 +222,7 @@ class PartsSectionWidget(QWidget):
         remove_btn = QPushButton("🗑️")
         remove_btn.setFixedSize(30, 30)
         remove_btn.setStyleSheet(theme.button_icon("delete"))
-        remove_btn.clicked.connect(lambda checked, p_id=part["id"]: self.remove_part(p_id))
+        remove_btn.clicked.connect(lambda checked, rid=row_id: self.remove_row(rid))
 
         item_layout.addWidget(part_label)
         item_layout.addStretch()
@@ -224,12 +233,6 @@ class PartsSectionWidget(QWidget):
         self.parts_list.addItem(list_item)
         self.parts_list.setItemWidget(list_item, item_widget)
 
-        # Remove from combo
-        for i in range(self.part_combo.count()):
-            if self.part_combo.itemData(i) == part["id"]:
-                self.part_combo.removeItem(i)
-                break
-
         # Update list style based on item count
         self.update_list_style()
 
@@ -237,44 +240,27 @@ class PartsSectionWidget(QWidget):
         self.parts_changed.emit(self.selected_parts.copy())
 
     def remove_part(self, part_id: int):
-        """Remove a part from the selected list."""
-        if part_id not in self.selected_parts:
-            return
+        """Remove the first line that uses this catalog part."""
+        for i in range(self.parts_list.count()):
+            widget = self.parts_list.itemWidget(self.parts_list.item(i))
+            if widget and widget.property("part_id") == part_id:
+                self.remove_row(widget.property("row_id"))
+                return
 
-        # Remove from selected parts
-        self.selected_parts.remove(part_id)
-
-        # Find and remove the list item
+    def remove_row(self, row_id: int):
+        """Remove one line. The catalog part stays in the dropdown."""
         for i in range(self.parts_list.count()):
             item = self.parts_list.item(i)
             widget = self.parts_list.itemWidget(item)
-            if widget:
-                label = widget.findChild(QLabel)
-                if label:
-                    # Find the part to check the name
-                    part = next((p for p in self.all_parts if p["id"] == part_id), None)
-                    if part and label.text() == part["part_name"]:
-                        self.parts_list.takeItem(i)
-                        break
+            if widget and widget.property("row_id") == row_id:
+                # Drop the id at the same index so a later copy of the same
+                # part is not removed instead of this line.
+                if i < len(self.selected_parts):
+                    self.selected_parts.pop(i)
+                self.parts_list.takeItem(i)
+                break
 
-        # Add back to combo
-        part = next((p for p in self.all_parts if p["id"] == part_id), None)
-        if part:
-            # Insert in alphabetical order
-            inserted = False
-            for i in range(1, self.part_combo.count()):  # Skip placeholder at 0
-                if self.part_combo.itemText(i) > part["part_name"]:
-                    self.part_combo.insertItem(i, part["part_name"], part["id"])
-                    inserted = True
-                    break
-
-            if not inserted:
-                self.part_combo.addItem(part["part_name"], part["id"])
-
-        # Update list style based on item count
         self.update_list_style()
-
-        # Emit signal
         self.parts_changed.emit(self.selected_parts.copy())
 
     def update_list_style(self):

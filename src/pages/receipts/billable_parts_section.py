@@ -107,7 +107,10 @@ class BillablePartsSectionWidget(QWidget):
         super().__init__()
         self.title = title
         self.all_parts = []
-        self.selected_parts = []  # List of dicts with part_id, part_name, units, price_per_unit
+        self.selected_parts = (
+            []
+        )  # List of dicts with part_id, part_name, units, price_per_unit, row_id
+        self._row_seq = 0
         self.setup_ui()
         self.load_data()
 
@@ -183,11 +186,10 @@ class BillablePartsSectionWidget(QWidget):
         self.part_combo.clear()
         self.part_combo.addItem("-- Select Part --", None)
 
-        # Add parts that aren't already selected
-        selected_ids = [item["part_id"] for item in self.selected_parts]
+        # Every catalog part stays selectable, including ones already on
+        # the receipt, so the same part can be added on more than one line.
         for part in self.all_parts:
-            if part["id"] not in selected_ids:
-                self.part_combo.addItem(part["part_name"], part["id"])
+            self.part_combo.addItem(part["part_name"], part["id"])
 
         self.part_combo.blockSignals(False)
 
@@ -245,7 +247,13 @@ class BillablePartsSectionWidget(QWidget):
         quantity can be entered right away. It stays False for bulk
         population (``set_data`` / restore) so loading a receipt does
         not yank focus around.
+
+        The same catalog part may appear on several lines. Each line gets
+        its own ``row_id`` so units, price and removal stay independent.
+        The part is left in the dropdown.
         """
+        row_id = self._next_row_id()
+
         # Create list item
         list_item = QListWidgetItem()
         self.parts_list.addItem(list_item)
@@ -257,6 +265,7 @@ class BillablePartsSectionWidget(QWidget):
             "#billablePartItem, #billablePartItem * { background-color: white; }"
             " #billablePartItem { border-bottom: 1px solid #bdc3c7; }"
         )
+        item_widget.setProperty("row_id", row_id)
         item_widget.setProperty("part_id", part_id)
         item_layout = QHBoxLayout(item_widget)
         item_layout.setContentsMargins(10, 8, 10, 8)
@@ -282,9 +291,9 @@ class BillablePartsSectionWidget(QWidget):
         units_input.setStyleSheet(theme.line_edit())
         if units > 0:
             units_input.setText(str(int(units)) if units == int(units) else str(units))
-        units_input.setProperty("part_id", part_id)
+        units_input.setProperty("row_id", row_id)
         units_input.textChanged.connect(
-            lambda text, p_id=part_id, inp=units_input: self.on_units_text_changed(p_id, text, inp)
+            lambda text, rid=row_id, inp=units_input: self.on_units_text_changed(rid, text, inp)
         )
         units_group_layout.addWidget(units_input)
         units_group_layout.addStretch()
@@ -305,9 +314,9 @@ class BillablePartsSectionWidget(QWidget):
         price_input.setStyleSheet(theme.line_edit())
         if price_per_unit > 0:
             price_input.setText(self.format_price(price_per_unit))
-        price_input.setProperty("part_id", part_id)
+        price_input.setProperty("row_id", row_id)
         price_input.textChanged.connect(
-            lambda text, p_id=part_id, inp=price_input: self.on_price_text_changed(p_id, text, inp)
+            lambda text, rid=row_id, inp=price_input: self.on_price_text_changed(rid, text, inp)
         )
         price_group_layout.addWidget(price_input)
         price_group_layout.addStretch()
@@ -325,7 +334,7 @@ class BillablePartsSectionWidget(QWidget):
         remove_btn = QPushButton("🗑️")
         remove_btn.setStyleSheet(theme.button_icon("delete"))
         remove_btn.setFixedSize(30, 30)
-        remove_btn.clicked.connect(lambda checked, p_id=part_id: self.remove_part(p_id))
+        remove_btn.clicked.connect(lambda checked, rid=row_id: self.remove_row(rid))
         item_layout.addWidget(remove_btn)
 
         # Set the widget to the list item
@@ -335,20 +344,13 @@ class BillablePartsSectionWidget(QWidget):
         # Add to selected parts
         self.selected_parts.append(
             {
+                "row_id": row_id,
                 "part_id": part_id,
                 "part_name": part_name,
                 "units": float(units),
                 "price_per_unit": price_per_unit,
             }
         )
-
-        # Remove from combo box
-        self.part_combo.blockSignals(True)
-        for i in range(self.part_combo.count()):
-            if self.part_combo.itemData(i) == part_id:
-                self.part_combo.removeItem(i)
-                break
-        self.part_combo.blockSignals(False)
 
         # Update list style
         self.update_list_style()
@@ -361,21 +363,25 @@ class BillablePartsSectionWidget(QWidget):
             units_input.setFocus()
             units_input.selectAll()
 
-    def update_subtotal_label(self, part_id: int):
-        """Update the subtotal label for a specific part."""
-        # Find the part in selected_parts
-        part_item = next((p for p in self.selected_parts if p["part_id"] == part_id), None)
+    def _next_row_id(self) -> int:
+        """Return a new id that identifies one line, not the catalog part."""
+        self._row_seq += 1
+        return self._row_seq
+
+    def update_subtotal_label(self, row_id: int):
+        """Update the subtotal label for one line."""
+        part_item = next((p for p in self.selected_parts if p["row_id"] == row_id), None)
         if not part_item:
             return
 
         # Calculate subtotal
         subtotal = part_item["units"] * part_item["price_per_unit"]
 
-        # Find the list widget item with matching part_id and update the subtotal label
+        # Find the list widget item with matching row_id and update the subtotal label
         for i in range(self.parts_list.count()):
             item = self.parts_list.item(i)
             item_widget = self.parts_list.itemWidget(item)
-            if item_widget and item_widget.property("part_id") == part_id:
+            if item_widget and item_widget.property("row_id") == row_id:
                 # Get the layout and find the subtotal label (index 3: name, units_group, price_group, subtotal, delete)
                 layout = item_widget.layout()
                 if layout and layout.count() > 3:
@@ -385,46 +391,28 @@ class BillablePartsSectionWidget(QWidget):
                         break
 
     def remove_part(self, part_id: int):
-        """Remove a part from the list."""
-        # Find and remove from selected_parts
-        part_item = None
-        for item in self.selected_parts:
-            if item["part_id"] == part_id:
-                part_item = item
-                break
+        """Remove the first line that uses this catalog part."""
+        part_item = next((p for p in self.selected_parts if p["part_id"] == part_id), None)
+        if not part_item:
+            return
+        self.remove_row(part_item["row_id"])
 
+    def remove_row(self, row_id: int):
+        """Remove one line. The catalog part stays in the dropdown."""
+        part_item = next((p for p in self.selected_parts if p["row_id"] == row_id), None)
         if not part_item:
             return
 
         self.selected_parts.remove(part_item)
 
-        # Remove from list widget
         for i in range(self.parts_list.count()):
             item = self.parts_list.item(i)
             item_widget = self.parts_list.itemWidget(item)
-            if item_widget and item_widget.property("part_id") == part_id:
+            if item_widget and item_widget.property("row_id") == row_id:
                 self.parts_list.takeItem(i)
                 break
 
-        # Add back to combo box
-        part = next((p for p in self.all_parts if p["id"] == part_id), None)
-        if part:
-            self.part_combo.blockSignals(True)
-            # Insert in alphabetical order
-            inserted = False
-            for i in range(1, self.part_combo.count()):  # Skip first item (placeholder)
-                if self.part_combo.itemText(i) > part["part_name"]:
-                    self.part_combo.insertItem(i, part["part_name"], part["id"])
-                    inserted = True
-                    break
-            if not inserted:
-                self.part_combo.addItem(part["part_name"], part["id"])
-            self.part_combo.blockSignals(False)
-
-        # Update list style
         self.update_list_style()
-
-        # Emit signal
         self.emit_parts_changed()
 
     def add_new_part_to_database(self):
@@ -499,7 +487,7 @@ class BillablePartsSectionWidget(QWidget):
         except ValueError:
             return 0.0
 
-    def on_units_text_changed(self, part_id: int, text: str, units_input: QLineEdit):
+    def on_units_text_changed(self, row_id: int, text: str, units_input: QLineEdit):
         """Validate units input (decimals allowed; comma treated as decimal separator)."""
         if getattr(self, "_units_updating", False):
             return
@@ -543,16 +531,16 @@ class BillablePartsSectionWidget(QWidget):
         except ValueError:
             units_value = 0.0
         for part_item in self.selected_parts:
-            if part_item["part_id"] == part_id:
+            if part_item["row_id"] == row_id:
                 part_item["units"] = units_value
                 break
 
-        self.update_subtotal_label(part_id)
+        self.update_subtotal_label(row_id)
 
         self._units_updating = False
         self.emit_parts_changed()
 
-    def on_price_text_changed(self, part_id: int, text: str, price_input: QLineEdit):
+    def on_price_text_changed(self, row_id: int, text: str, price_input: QLineEdit):
         """Format price input and update part price."""
         if getattr(self, "_price_updating", False):
             return
@@ -594,11 +582,11 @@ class BillablePartsSectionWidget(QWidget):
         # Update price in selected_parts
         price_value = self.parse_price(formatted)
         for part_item in self.selected_parts:
-            if part_item["part_id"] == part_id:
+            if part_item["row_id"] == row_id:
                 part_item["price_per_unit"] = price_value
                 break
 
-        self.update_subtotal_label(part_id)
+        self.update_subtotal_label(row_id)
 
         self._price_updating = False
         self.emit_parts_changed()
@@ -609,8 +597,15 @@ class BillablePartsSectionWidget(QWidget):
         self.update_total_cost_label()
 
     def get_selected_parts(self) -> list:
-        """Get list of selected parts with units and pricing."""
-        return self.selected_parts.copy()
+        """Get list of selected parts with units and pricing.
+
+        ``row_id`` is only a UI handle and is omitted from the payload that
+        gets saved on the receipt.
+        """
+        return [
+            {key: value for key, value in item.items() if key != "row_id"}
+            for item in self.selected_parts
+        ]
 
     def get_total_parts_cost(self) -> float:
         """Calculate and return the total cost of all parts."""

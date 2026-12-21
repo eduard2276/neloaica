@@ -137,8 +137,8 @@ class TestUnitsAndSubtotal:
     def test_total_is_sum_of_subtotals(self, widget):
         from PySide6.QtWidgets import QLineEdit
 
-        widget.part_combo.setCurrentIndex(1)  # part id 1
-        widget.part_combo.setCurrentIndex(1)  # now adds id 2
+        widget.part_combo.setCurrentIndex(1)  # Air Filter, id 1
+        widget.part_combo.setCurrentIndex(2)  # Brake Disc, id 2
         line = QLineEdit()
         widget.on_units_text_changed(1, "2", line)
         widget.on_price_text_changed(1, "100", line)
@@ -231,3 +231,61 @@ class TestSetData:
         ):
             widget.set_data([{"part_id": 9999, "units": 1, "price_per_unit": 10.0}])
         assert widget.get_selected_parts() == []
+
+
+class TestDuplicateLines:
+    """The same catalog part can be added on more than one line."""
+
+    def test_same_part_stays_in_the_dropdown(self, widget):
+        widget.part_combo.setCurrentIndex(1)
+        widget.part_combo.setCurrentIndex(1)
+        parts = widget.get_selected_parts()
+        assert [p["part_id"] for p in parts] == [1, 1]
+        # placeholder + both catalog parts, nothing removed
+        assert widget.part_combo.count() == 3
+        assert widget.parts_list.count() == 2
+
+    def test_duplicate_lines_keep_independent_quantities(self, widget):
+        from PySide6.QtWidgets import QLineEdit
+
+        widget.part_combo.setCurrentIndex(1)
+        widget.part_combo.setCurrentIndex(1)
+        line = QLineEdit()
+        first = widget.selected_parts[0]["row_id"]
+        second = widget.selected_parts[1]["row_id"]
+
+        widget.on_units_text_changed(first, "2", line)
+        widget.on_price_text_changed(first, "10", line)
+        widget.on_units_text_changed(second, "3", line)
+        widget.on_price_text_changed(second, "4", line)
+
+        assert widget.selected_parts[0]["units"] == 2.0
+        assert widget.selected_parts[0]["price_per_unit"] == pytest.approx(10.0)
+        assert widget.selected_parts[1]["units"] == 3.0
+        assert widget.selected_parts[1]["price_per_unit"] == pytest.approx(4.0)
+        # 2 * 10 + 3 * 4 = 32, and the saved payload has no UI-only row id
+        assert widget.get_total_parts_cost() == pytest.approx(32.0)
+        assert "row_id" not in widget.get_selected_parts()[0]
+
+    def test_removing_one_line_leaves_the_other_and_the_dropdown(self, widget):
+        widget.part_combo.setCurrentIndex(1)
+        widget.part_combo.setCurrentIndex(1)
+        widget.remove_row(widget.selected_parts[1]["row_id"])
+        parts = widget.get_selected_parts()
+        assert len(parts) == 1
+        assert parts[0]["part_id"] == 1
+        assert widget.part_combo.count() == 3
+
+    def test_set_data_accepts_the_same_part_twice(self, widget):
+        with patch(
+            "src.pages.receipts.billable_parts_section.get_all_parts", return_value=list(_PARTS)
+        ):
+            widget.set_data(
+                [
+                    {"part_id": 1, "units": 2, "price_per_unit": 10.0},
+                    {"part_id": 1, "units": 3, "price_per_unit": 4.0},
+                ]
+            )
+        parts = widget.get_selected_parts()
+        assert [p["part_id"] for p in parts] == [1, 1]
+        assert widget.get_total_parts_cost() == pytest.approx(32.0)
