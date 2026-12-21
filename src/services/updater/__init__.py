@@ -45,12 +45,7 @@ from .download import (
     DEFAULT_CHUNK_SIZE,
 )
 from .download import DEFAULT_TIMEOUT as DEFAULT_DOWNLOAD_TIMEOUT
-from .download import (
-    DownloadResult,
-    HttpOpener,
-    ProgressCallback,
-    UpdateDownloader,
-)
+from .download import DownloadResult, HttpOpener, ProgressCallback, UpdateDownloader
 from .orchestrator import UpdateOrchestrator
 from .schema import (
     UpdateApplyError,
