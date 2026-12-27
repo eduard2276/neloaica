@@ -2,6 +2,7 @@
 
 # Import all client functions
 # Import all car functions
+from .car_documents import create_car_documents_table
 from .cars import (
     add_car,
     create_cars_table,
@@ -164,6 +165,7 @@ def init_database():
     """Initialize all database tables."""
     create_clients_table()
     create_cars_table()
+    create_car_documents_table()
     create_labor_table()
     create_parts_table()
     create_defects_table()

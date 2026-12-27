@@ -24,6 +24,7 @@ from src.database.models import (
     get_clients_for_dropdown,
     update_car,
 )
+from src.pages.car_documents import CarDocumentsDialog
 from src.styles import theme
 from src.utils import show_critical, show_warning
 
@@ -391,6 +392,10 @@ class CarsPage(QWidget):
             delete_btn.clicked.connect(lambda checked, c=car: self.delete_car_by_id(c["id"]))
             actions_layout.addWidget(delete_btn)
 
+            documents_btn = QPushButton("Documente")
+            documents_btn.clicked.connect(lambda checked, c=car: self.open_car_documents(c))
+            actions_layout.addWidget(documents_btn)
+
             self.cars_table.setCellWidget(row, 6, actions_widget)
 
         # Set column widths
@@ -402,8 +407,11 @@ class CarsPage(QWidget):
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.cars_table.setColumnWidth(6, 100)
+        self.cars_table.setColumnWidth(6, 190)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+
+    def open_car_documents(self, car):
+        CarDocumentsDialog(car, self).exec()
 
     def get_selected_car(self):
         """Get the currently selected car."""

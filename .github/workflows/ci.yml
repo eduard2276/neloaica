@@ -58,8 +58,18 @@ jobs:
           python -c "from src import __version__; print('app version', __version__)"
 
       - name: Run tests
+        env:
+          NELOAICA_DOCUMENTS_SCREENSHOT: ${{ github.ref == 'refs/heads/feat/vehicle-documents' && matrix.python-version == '3.12' && 'vehicle-documents.png' || '' }}
         run: |
           python -m pytest -q --tb=short --cov=src --cov-report=term-missing --cov-report=xml
+
+      - name: Upload vehicle documents screenshot
+        if: github.ref == 'refs/heads/feat/vehicle-documents' && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vehicle-documents-screenshot
+          path: vehicle-documents.png
+          if-no-files-found: error
 
       - name: Upload coverage XML
         if: always() && matrix.python-version == '3.12'
