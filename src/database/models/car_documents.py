@@ -15,8 +15,7 @@ DOCUMENT_FORMATS = {
 
 def create_car_documents_table():
     db = DatabaseConnection()
-    db.execute(
-        """
+    db.execute("""
         CREATE TABLE IF NOT EXISTS car_documents (
             id INTEGER PRIMARY KEY,
             car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
@@ -26,8 +25,7 @@ def create_car_documents_table():
             content BLOB NOT NULL,
             added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-        """
-    )
+        """)
     db.execute("CREATE INDEX IF NOT EXISTS idx_car_documents_car_id ON car_documents(car_id)")
     db.commit()
 

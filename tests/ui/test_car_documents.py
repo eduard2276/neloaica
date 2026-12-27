@@ -46,7 +46,6 @@ def test_attach_preview_and_save_from_car_list(qtbot, tmp_path, monkeypatch):
 
     def show_documents(dialog):
         opened.append(dialog)
-        dialog.show()
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(CarDocumentsDialog, "exec", show_documents)
@@ -81,6 +80,7 @@ def test_attach_preview_and_save_from_car_list(qtbot, tmp_path, monkeypatch):
         back.write_bytes(original)
         add_car_document(car_id, "Talon verso", back)
         dialog.reload_documents()
+        dialog.show()
         qtbot.wait(100)
         assert dialog.grab().save(screenshot)
 
