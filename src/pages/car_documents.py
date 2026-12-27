@@ -10,10 +10,13 @@ from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QTableWidget,
@@ -21,9 +24,56 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from src.database.models.car_documents import add_car_document, get_car_document, list_car_documents
+from src.database.models.car_documents import (
+    add_car_document,
+    delete_car_document,
+    get_car_document,
+    list_car_documents,
+    update_car_document,
+)
 from src.styles import theme
 from src.utils import show_critical, show_warning
+
+DOCUMENT_FILTER = "Documente (*.pdf *.jpg *.jpeg *.png)"
+
+
+class EditCarDocumentDialog(QDialog):
+    def __init__(self, document, parent=None):
+        super().__init__(parent)
+        self.replacement = None
+        self.setWindowTitle("Editează documentul")
+        self.setStyleSheet(theme.dialog() + theme.line_edit_dialog())
+        self.resize(540, 180)
+
+        form = QFormLayout(self)
+        self.name = QLineEdit(document["name"])
+        form.addRow("Nume", self.name)
+        self.filename = QLabel(document["original_filename"])
+        self.filename.setTextFormat(Qt.TextFormat.PlainText)
+        self.filename.setWordWrap(True)
+        form.addRow("Fișier", self.filename)
+
+        replace = QPushButton("Alege alt fișier")
+        replace.setStyleSheet(theme.button("gray"))
+        replace.clicked.connect(self.choose_replacement)
+        form.addRow(replace)
+
+        actions = QHBoxLayout()
+        cancel = QPushButton("Anulează")
+        cancel.setStyleSheet(theme.button("cancel"))
+        cancel.clicked.connect(self.reject)
+        actions.addWidget(cancel)
+        save = QPushButton("Salvează")
+        save.setStyleSheet(theme.button("primary"))
+        save.clicked.connect(self.accept)
+        actions.addWidget(save)
+        form.addRow(actions)
+
+    def choose_replacement(self):
+        filename, _ = QFileDialog.getOpenFileName(self, "Alege documentul", "", DOCUMENT_FILTER)
+        if filename:
+            self.replacement = Path(filename)
+            self.filename.setText(self.replacement.name)
 
 
 class CarDocumentsDialog(QDialog):
@@ -31,7 +81,8 @@ class CarDocumentsDialog(QDialog):
         super().__init__(parent)
         self.car_id = car["id"]
         self.setWindowTitle("Documente mașină")
-        self.resize(820, 420)
+        self.setStyleSheet(theme.dialog())
+        self.resize(900, 420)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
@@ -65,12 +116,23 @@ class CarDocumentsDialog(QDialog):
         actions.addStretch()
 
         self.open_button = QPushButton("Deschide")
+        self.open_button.setStyleSheet(theme.button("primary"))
         self.open_button.clicked.connect(self.open_document)
         actions.addWidget(self.open_button)
 
         self.save_button = QPushButton("Salvează o copie")
+        self.save_button.setStyleSheet(theme.button("gray"))
         self.save_button.clicked.connect(self.save_document)
         actions.addWidget(self.save_button)
+        self.edit_button = QPushButton("Editează")
+        self.edit_button.setStyleSheet(theme.button("primary"))
+        self.edit_button.clicked.connect(self.edit_document)
+        actions.addWidget(self.edit_button)
+
+        self.delete_button = QPushButton("Șterge")
+        self.delete_button.setStyleSheet(theme.button("danger"))
+        self.delete_button.clicked.connect(self.delete_document)
+        actions.addWidget(self.delete_button)
         layout.addLayout(actions)
 
         self.reload_documents()
@@ -97,20 +159,26 @@ class CarDocumentsDialog(QDialog):
         selected = bool(self.table.selectionModel().selectedRows())
         self.open_button.setEnabled(selected)
         self.save_button.setEnabled(selected)
+        self.edit_button.setEnabled(selected)
+        self.delete_button.setEnabled(selected)
 
     def attach_document(self):
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Alege documentul", "", "Documente (*.pdf *.jpg *.jpeg *.png)"
-        )
+        filename, _ = QFileDialog.getOpenFileName(self, "Alege documentul", "", DOCUMENT_FILTER)
         if not filename:
             return
 
         path = Path(filename)
-        name, accepted = QInputDialog.getText(self, "Adaugă document", "Nume", text=path.stem)
-        if not accepted:
+        prompt = QInputDialog(self)
+        prompt.setWindowTitle("Adaugă document")
+        prompt.setLabelText("Nume")
+        prompt.setTextValue(path.stem)
+        prompt.setOkButtonText("Adaugă")
+        prompt.setCancelButtonText("Anulează")
+        prompt.setStyleSheet(theme.dialog() + theme.line_edit_dialog())
+        if prompt.exec() != QDialog.DialogCode.Accepted:
             return
         try:
-            add_car_document(self.car_id, name, path)
+            add_car_document(self.car_id, prompt.textValue(), path)
         except ValueError as exc:
             show_warning(self, "Document invalid", str(exc))
             return
@@ -132,12 +200,57 @@ class CarDocumentsDialog(QDialog):
             show_warning(self, "Document indisponibil", "Documentul nu mai este disponibil.")
         return document
 
+    def edit_document(self):
+        document = self.selected_document()
+        if document is None:
+            return
+        editor = EditCarDocumentDialog(document, self)
+        if editor.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            changed = update_car_document(
+                self.car_id, document["id"], editor.name.text(), editor.replacement
+            )
+        except ValueError as exc:
+            show_warning(self, "Document invalid", str(exc))
+            return
+        except (OSError, sqlite3.Error):
+            show_critical(self, "Eroare", "Modificările nu au putut fi salvate.")
+            return
+        self.reload_documents()
+        if not changed:
+            show_warning(self, "Document indisponibil", "Documentul nu mai este disponibil.")
+
+    def delete_document(self):
+        document = self.selected_document()
+        if document is None:
+            return
+        prompt = QMessageBox(self)
+        prompt.setWindowTitle("Confirmă ștergerea")
+        prompt.setTextFormat(Qt.TextFormat.PlainText)
+        prompt.setText(f"Ștergi documentul «{document['name']}»?")
+        prompt.setIcon(QMessageBox.Icon.Question)
+        prompt.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        prompt.setDefaultButton(QMessageBox.StandardButton.No)
+        prompt.button(QMessageBox.StandardButton.Yes).setText("Șterge")
+        prompt.button(QMessageBox.StandardButton.No).setText("Anulează")
+        prompt.setStyleSheet(theme.message_box_confirm())
+        if prompt.exec() != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            delete_car_document(self.car_id, document["id"])
+        except sqlite3.Error:
+            show_critical(self, "Eroare", "Documentul nu a putut fi șters.")
+            return
+        self.reload_documents()
+
     def open_document(self):
         document = self.selected_document()
         if document is None:
             return
         preview = QDialog(self)
         preview.setWindowTitle(document["name"])
+        preview.setStyleSheet(theme.dialog())
         preview.resize(780, 600)
         layout = QVBoxLayout(preview)
 

@@ -393,6 +393,7 @@ class CarsPage(QWidget):
             actions_layout.addWidget(delete_btn)
 
             documents_btn = QPushButton("Documente")
+            documents_btn.setStyleSheet(theme.button("primary"))
             documents_btn.clicked.connect(lambda checked, c=car: self.open_car_documents(c))
             actions_layout.addWidget(documents_btn)
 
@@ -407,7 +408,7 @@ class CarsPage(QWidget):
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.cars_table.setColumnWidth(6, 190)
+        self.cars_table.setColumnWidth(6, 215)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
 
     def open_car_documents(self, car):

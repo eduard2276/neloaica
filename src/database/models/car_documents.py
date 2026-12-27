@@ -1,6 +1,11 @@
 """Documents attached to cars."""
 
+from io import BytesIO
 from pathlib import Path
+
+from PIL import Image
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtPdf import QPdfDocument
 
 from ..connection import DatabaseConnection
 
@@ -30,10 +35,14 @@ def create_car_documents_table():
     db.commit()
 
 
-def add_car_document(car_id: int, name: str, path: Path) -> int:
+def _document_name(name: str) -> str:
     name = name.strip()
     if not name:
         raise ValueError("Introdu un nume pentru document.")
+    return name
+
+
+def _read_document(path: Path) -> tuple[str, bytes]:
     file_format = DOCUMENT_FORMATS.get(path.suffix.lower())
     if file_format is None:
         raise ValueError("Alege un fișier PDF, JPG sau PNG.")
@@ -46,6 +55,29 @@ def add_car_document(car_id: int, name: str, path: Path) -> int:
     if not content.startswith(signatures):
         raise ValueError("Conținutul fișierului nu corespunde formatului ales.")
 
+    if media_type == "application/pdf":
+        buffer = QBuffer()
+        buffer.setData(content)
+        buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        pdf = QPdfDocument()
+        pdf.load(buffer)
+        readable = pdf.status() == QPdfDocument.Status.Ready and pdf.pageCount() > 0
+        pdf.close()
+        if not readable:
+            raise ValueError("PDF-ul este deteriorat sau nu poate fi deschis.")
+    else:
+        try:
+            with Image.open(BytesIO(content)) as picture:
+                picture.verify()
+        except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValueError("Imaginea este deteriorată sau nu poate fi citită.") from exc
+
+    return media_type, content
+
+
+def add_car_document(car_id: int, name: str, path: Path) -> int:
+    name = _document_name(name)
+    media_type, content = _read_document(path)
     db = DatabaseConnection()
     with db.connection:
         cursor = db.execute(
@@ -71,8 +103,38 @@ def list_car_documents(car_id: int) -> list[dict]:
 def get_car_document(car_id: int, document_id: int) -> dict | None:
     return DatabaseConnection().fetchone(
         """
-        SELECT name, original_filename, media_type, content
+        SELECT id, name, original_filename, media_type, content
         FROM car_documents WHERE car_id = ? AND id = ?
         """,
         (car_id, document_id),
     )
+
+
+def update_car_document(
+    car_id: int, document_id: int, name: str, replacement: Path | None = None
+) -> bool:
+    name = _document_name(name)
+    db = DatabaseConnection()
+    if replacement is None:
+        query = "UPDATE car_documents SET name = ? WHERE car_id = ? AND id = ?"
+        params = (name, car_id, document_id)
+    else:
+        media_type, content = _read_document(replacement)
+        query = """
+            UPDATE car_documents SET name = ?, original_filename = ?, media_type = ?, content = ?
+            WHERE car_id = ? AND id = ?
+        """
+        params = (name, replacement.name, media_type, content, car_id, document_id)
+    with db.connection:
+        return db.execute(query, params).rowcount == 1
+
+
+def delete_car_document(car_id: int, document_id: int) -> bool:
+    db = DatabaseConnection()
+    with db.connection:
+        return (
+            db.execute(
+                "DELETE FROM car_documents WHERE car_id = ? AND id = ?", (car_id, document_id)
+            ).rowcount
+            == 1
+        )
