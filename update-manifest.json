@@ -1,12 +1,12 @@
 {
   "$schema": "./update-manifest.schema.json",
   "stable": {
-    "version": "1.0.14",
-    "download_url": "https://github.com/eduard2276/neloaica/releases/download/v1.0.14/Neloaica-v1.0.14-windows.zip",
-    "sha256": "41afebc9f95bf5272c8d1520e11ecfbe34970eaa8811d8d9117e3f95337bee53",
+    "version": "1.0.15",
+    "download_url": "https://github.com/eduard2276/neloaica/releases/download/v1.0.15/Neloaica-v1.0.15-windows.zip",
+    "sha256": "be96c733ed4af5a6be306d18fed8e9c20e782e5da5713bfb2764fe507ccd089f",
     "mandatory": false,
     "min_required_version": "0.0.0",
-    "release_url": "https://github.com/eduard2276/neloaica/releases/tag/v1.0.14",
-    "release_notes_url": "https://github.com/eduard2276/neloaica/releases/tag/v1.0.14"
+    "release_url": "https://github.com/eduard2276/neloaica/releases/tag/v1.0.15",
+    "release_notes_url": "https://github.com/eduard2276/neloaica/releases/tag/v1.0.15"
   }
 }
