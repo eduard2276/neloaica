@@ -90,8 +90,10 @@ from .receipts import (
 from .settings import (
     create_settings_table,
     get_all_settings,
+    get_language,
     get_receipt_number,
     get_tva,
+    update_language,
     update_receipt_number,
     update_tva,
 )
@@ -141,6 +143,8 @@ __all__ = [
     "update_tva",
     "get_receipt_number",
     "update_receipt_number",
+    "get_language",
+    "update_language",
     "get_all_settings",
     # Employee functions
     "get_all_employees",

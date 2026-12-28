@@ -76,7 +76,8 @@ On first launch, the application automatically:
 - Migrates legacy data: if a previous build wrote `neloaica.db` or a `backups/` folder next to the executable, those are moved into the user data dir on first start (one-shot, idempotent).
 - Creates the SQLite database (`neloaica.db`) and all tables.
 - Populates demo data on a fresh install (10 clients, 11 cars, 12 services, 15 parts, 15 defects, 5 employees).
-- Inserts the default settings row (TVA = 21.0%).
+- Inserts the default settings row (TVA = 21.0%, receipt number 1, language = English).
+- Applies the saved interface language (`set_language(get_language())`) before any window is built.
 - Writes a startup backup and, if missing, a daily backup under `backups/`.
 
 ---
@@ -120,8 +121,8 @@ On first launch, the application automatically:
                                   ↓
 ┌──────────────────────────────────────────────────────────────────────┐
 │              Database Models Layer (per-entity CRUD)                  │
-│  clients │ cars │ labor │ parts │ defects │ employees │ settings │   │
-│  receipts                                                             │
+│  clients │ cars │ car_documents │ labor │ parts │ defects │           │
+│  employees │ settings │ receipts                                      │
 └──────────────────────────────────────────────────────────────────────┘
                                   ↓
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -131,6 +132,7 @@ On first launch, the application automatically:
 
 Cross-cutting:
   paths.py     → Single source of truth for app / bundle / user data dirs
+  i18n.py      → tr("English text") lookup, English default + Romanian catalog
   styles/      → ThemeManager singleton: all UI uses theme.<method>() styles
   widgets/     → NoScroll* widgets, UpdateProgressDialog + update workers
 ```
@@ -158,7 +160,8 @@ Neloaica/
 │   ├── __init__.py                       # __version__ — single source of truth for app version
 │   ├── main.py                           # Entry point: bootstrap() + MainWindow + Sidebar + main()
 │   ├── paths.py                          # App / bundle / user-data dirs + legacy migration helpers
-│   ├── utils.py                          # Small shared utilities
+│   ├── i18n.py                           # tr(), set_language(), English default + Romanian catalog
+│   ├── utils.py                          # Shared utilities (message boxes, button localisation)
 │   │
 │   ├── database/
 │   │   ├── __init__.py                   # Exports: init_database(), populate_mock_data()
@@ -166,13 +169,15 @@ Neloaica/
 │   │   └── models/
 │   │       ├── __init__.py               # Aggregates all model functions
 │   │       ├── clients.py / cars.py / labor.py / parts.py / defects.py / employees.py
+│   │       ├── car_documents.py          # Vehicle documents (BLOB storage, validation, CRUD)
 │   │       ├── receipts.py               # Receipt CRUD with JSON-serialised sub-lists
-│   │       └── settings.py               # tva (singleton row)
+│   │       └── settings.py               # tva, receipt_number, language (singleton row)
 │   │
 │   ├── pages/
 │   │   ├── __init__.py
 │   │   ├── clients.py / cars.py / labor.py / parts.py / defects.py / employees.py
-│   │   ├── settings.py                   # TVA management + Auto-update "Check for updates" button
+│   │   ├── car_documents.py              # Documents dialog (list, actions column, preview)
+│   │   ├── settings.py                   # TVA, receipt number, language + Auto-update "Check for updates" button
 │   │   └── receipts/                     # Receipt builder subpackage
 │   │       ├── __init__.py
 │   │       ├── receipts.py               # Orchestrator + receipts list
@@ -217,7 +222,7 @@ Neloaica/
 │   ├── ci.yml                            # Lint + tests on push / PR (Windows + Linux)
 │   └── release.yml                       # Build PyInstaller exe, draft release, update manifest
 │
-├── tests/                                # 1228 tests (pytest)
+├── tests/                                # 1383 tests (pytest)
 │   ├── conftest.py
 │   ├── database/                         # Model-layer tests (in-memory SQLite)
 │   ├── services/                         # Backup, logging, Excel export, updater
@@ -259,6 +264,18 @@ Neloaica/
 │ address     │       │ vin (UNIQUE)    │── 17 chars
 └─────────────┘       │ model           │
                       │ kilometers      │
+                      └────────┬────────┘
+                               │ 1:N
+                      ┌────────┴────────┐
+                      │  CAR_DOCUMENTS  │
+                      ├─────────────────┤
+                      │ id (PK)         │
+                      │ car_id (FK)     │── ON DELETE CASCADE
+                      │ name            │
+                      │ original_filename│
+                      │ media_type      │── pdf / jpeg / png
+                      │ content (BLOB)  │── max 10 MB, stored in the DB
+                      │ added_at        │── UTC, shown in Romania time
                       └─────────────────┘
 
 ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐
@@ -292,6 +309,8 @@ UNIQUE (plate_number, receipt_date)  → application-layer guard
 ├─────────────┤
 │ id=1 (PK)   │  Singleton row enforced via CHECK (id = 1)
 │ tva REAL    │  Default 21.0
+│ receipt_number │ Next receipt number
+│ language    │  'en' (default) or 'ro'
 └─────────────┘
 ```
 
@@ -336,9 +355,29 @@ tva = (price * tva_percentage) / (100 + tva_percentage)
 
 Truncation warnings are returned when data exceeds template capacity. Generated files auto-open via `os.startfile()` on Windows.
 
+### Vehicle Documents
+
+Each car can hold documents (registration card, ITP, insurance, photos…).
+
+- **Where:** the 📄 button in the Cars table opens the *Documents* dialog for that car; the *Add Car* dialog also has a **Documents** section, so files can be attached at creation time.
+- **Formats:** PDF, JPG / JPEG, PNG, up to **10 MB**. A file is rejected when the extension is unsupported, the content does not match the format, it is corrupt, or it exceeds the limit. Validation runs as soon as a file is chosen.
+- **Storage:** the file content is copied into the SQLite database (`car_documents.content` BLOB) — the original file can be moved or deleted afterwards. Deleting a car removes its documents (`ON DELETE CASCADE`).
+- **Add Car dialog:** chosen files are queued as rows (name, shortened with "…" when too long, plus their own 🗑️ button). They are attached when the car is saved; a document that cannot be attached is reported but the car is kept. Cancelling creates nothing. Editing an existing car uses the 📄 button instead.
+- **Documents dialog:** table with *Name*, *File*, *Added* and an **Actions** column — 📂 Open (PDF / image preview), 💾 Save a copy, ✏️ Edit (rename or replace the file) and 🗑️ Delete (with confirmation). Double-click also opens a document. Every button acts on its own row.
+- **Time:** `added_at` is stored in UTC and displayed in **Romania local time** (Europe/Bucharest, daylight saving included).
+
+### Interface Language (English / Romanian)
+
+- **Settings → Language** switches the interface between English and Romanian. The choice is stored in the `settings` table and applied on the **next start** (screens are not rebuilt live); saving shows a reminder to restart.
+- All user-visible text goes through `tr("English text")` in `src/i18n.py`: English is the default and the lookup key, `ROMANIAN` holds the translations, a missing entry falls back to English. Dynamic messages use `tr("… {name}").format(name=…)`.
+- Standard dialog buttons (OK / Yes / No / Cancel) are localised by `localize_message_box` in `src/utils.py`.
+- Values that drive logic (receipt status, sort and filter options) stay English as combo-box item data (`addItem(tr(text), text)` / `currentData()`), so sorting and filtering behave identically in both languages.
+- Adding text: wrap it in `tr()` and add the Romanian entry — a unit test fails if a `tr()` literal has no translation, if a placeholder differs between languages, or if a catalog entry is no longer used.
+
 ### Settings
 
-- Edit / Save / Cancel for the TVA percentage (validated, 0–100).
+- Edit / Save / Cancel for the TVA percentage (validated, 0–100), the next receipt number and the interface language.
+- Same look as the receipt form: label followed by its field, each field one quarter of the group width (minimum 160 px) and the same height. Fields are **grey while read-only** and white while editing. The page scrolls instead of squeezing its content in a small window.
 - "Verifică actualizări" button — runs the full check / download / apply auto-update flow in the background (see [Auto-Update](#auto-update)).
 - Displays the current application version (`src.__version__`).
 
@@ -485,7 +524,7 @@ Pushing a tag named `v*.*.*` triggers `.github/workflows/release.yml`, which:
 
 - Installs the project with `pip install -e ".[dev]"`.
 - Black + isort + flake8 (lint must be clean — no informational mode).
-- `pytest` — currently **1228 tests, 2 skipped**, on both `ubuntu-latest` and `windows-latest`, with `QT_QPA_PLATFORM=offscreen` for headless Qt.
+- `pytest` — currently **1383 tests, 2 skipped**, on both `ubuntu-latest` and `windows-latest`, with `QT_QPA_PLATFORM=offscreen` for headless Qt.
 
 `.github/workflows/release.yml` runs only on `v*.*.*` tag pushes (see above).
 
@@ -554,9 +593,10 @@ table.setStyleSheet(theme.table())
    ├── init_database()                  → CREATE TABLE IF NOT EXISTS for all tables
    ├── create_backup("startup")
    └── create_backup("auto") if no daily backup exists yet
-4. ThemeManager singleton already initialised on first import (defaults to light theme)
-5. MainWindow constructed with all pages + Sidebar
-6. window.show() → app.exec() — Qt event loop blocks until quit
+4. set_language(get_language())         → English or Romanian, before any window exists
+5. ThemeManager singleton already initialised on first import (defaults to light theme)
+6. MainWindow constructed with all pages + Sidebar
+7. window.show() → app.exec() — Qt event loop blocks until quit
 ```
 
 `bootstrap()` is exposed as a standalone function so unit tests in `tests/unit/test_main_bootstrap.py` can exercise the startup sequence without a real `QApplication`.
@@ -673,7 +713,8 @@ flake8 src tests
 
 ## Testing
 
-- **1228 tests / 2 skipped** at the time of this writing.
+- **1383 tests / 2 skipped** at the time of this writing.
+- Vehicle documents, the Add Car flow, the Romanian interface and the Settings layout have dedicated suites — see the test plan in [`tests/README.md`](./tests/README.md#7-test-plan-vehicle-documents-language-settings).
 - Database tests run against an in-memory SQLite via the shared `tests/conftest.py` fixture.
 - UI tests use `pytest-qt` with `QT_QPA_PLATFORM=offscreen`.
 - Updater tests inject fakes via the seams `_run_schtasks` / `_popen` / fake `ManifestFetcher` / fake HTTP client — no real subprocesses or network access.
@@ -693,7 +734,9 @@ flake8 src tests
 7. **No audit trail** — No change history for records.
 8. **Windows-only auto-open** — `os.startfile()` for generated Excel files is Windows-specific.
 9. **Windows-only auto-update** — The Scheduled Task / PowerShell helper path is Windows-only. The macOS / Linux pipeline currently stops at "downloaded" — the install swap is not implemented.
-10. **Eager loading** — All pages load their data at startup; no pagination. Comfortable for up to ~10 000 records per table.
+10. **Language applies on restart** — changing the interface language does not retranslate open screens; the app must be restarted. Only English and Romanian are available.
+11. **Documents live in the database** — each file is stored as a BLOB (max 10 MB), so many large documents grow `neloaica.db` and its backups.
+12. **Eager loading** — All pages load their data at startup; no pagination. Comfortable for up to ~10 000 records per table.
 
 ---
 

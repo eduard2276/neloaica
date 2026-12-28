@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from src.database.models.parts import add_part as add_part_to_db
 from src.database.models.parts import get_all_parts, get_part_by_name
+from src.i18n import tr
 from src.styles import theme
 from src.utils import show_critical, show_info, show_warning
 from src.widgets import NoScrollComboBox
@@ -27,7 +28,7 @@ class AddPartDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Add New Part")
+        self.setWindowTitle(tr("Add New Part"))
         self.setup_ui()
 
     def setup_ui(self):
@@ -46,9 +47,9 @@ class AddPartDialog(QDialog):
 
         # Part Name field
         self.part_name_edit = QLineEdit()
-        self.part_name_edit.setPlaceholderText("Enter part name")
+        self.part_name_edit.setPlaceholderText(tr("Enter part name"))
         self.part_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Part:", self.part_name_edit)
+        form_layout.addRow(tr("Part:"), self.part_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -56,11 +57,11 @@ class AddPartDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -88,7 +89,7 @@ class AddPartDialog(QDialog):
     def accept(self):
         """Validate and accept the dialog."""
         if not self.get_part_name():
-            show_warning(self, "Validation Error", "Part name is required.")
+            show_warning(self, tr("Validation Error"), tr("Part name is required."))
             self.part_name_edit.setFocus()
             return
 
@@ -103,8 +104,10 @@ class BillablePartsSectionWidget(QWidget):
     # parts_list format: [{"part_id": int, "part_name": str, "units": int, "price_per_unit": float}, ...]
     parts_changed = Signal(list, float)
 
-    def __init__(self, title="Parts Used"):
+    def __init__(self, title=None):
         super().__init__()
+        if title is None:
+            title = tr("Parts Used")
         self.title = title
         self.all_parts = []
         self.selected_parts = (
@@ -138,7 +141,7 @@ class BillablePartsSectionWidget(QWidget):
         add_new_part_btn = QPushButton("➕")
         add_new_part_btn.setStyleSheet(theme.button_add())
         add_new_part_btn.setFixedSize(40, 40)
-        add_new_part_btn.setToolTip("Add a new part to the database")
+        add_new_part_btn.setToolTip(tr("Add a new part to the database"))
         add_new_part_btn.clicked.connect(self.add_new_part_to_database)
         top_layout.addWidget(add_new_part_btn)
 
@@ -155,11 +158,11 @@ class BillablePartsSectionWidget(QWidget):
         total_layout = QHBoxLayout()
         total_layout.setSpacing(10)
 
-        total_label = QLabel("Total Parts Cost:")
+        total_label = QLabel(tr("Total Parts Cost:"))
         total_label.setStyleSheet(theme.form_label())
         total_layout.addWidget(total_label)
 
-        self.total_cost_label = QLabel("0.00 Lei")
+        self.total_cost_label = QLabel(tr("0.00 Lei"))
         self.total_cost_label.setStyleSheet(theme.form_label())
         total_layout.addWidget(self.total_cost_label)
 
@@ -184,7 +187,7 @@ class BillablePartsSectionWidget(QWidget):
         # Block signals during update
         self.part_combo.blockSignals(True)
         self.part_combo.clear()
-        self.part_combo.addItem("-- Select Part --", None)
+        self.part_combo.addItem(tr("-- Select Part --"), None)
 
         # Every catalog part stays selectable, including ones already on
         # the receipt, so the same part can be added on more than one line.
@@ -282,7 +285,7 @@ class BillablePartsSectionWidget(QWidget):
         units_group_layout = QHBoxLayout(units_group)
         units_group_layout.setContentsMargins(0, 0, 0, 0)
         units_group_layout.setSpacing(5)
-        units_label = QLabel("Units:")
+        units_label = QLabel(tr("Units:"))
         units_label.setStyleSheet(theme.form_label())
         units_group_layout.addWidget(units_label)
         units_input = QLineEdit()
@@ -305,11 +308,11 @@ class BillablePartsSectionWidget(QWidget):
         price_group_layout = QHBoxLayout(price_group)
         price_group_layout.setContentsMargins(0, 0, 0, 0)
         price_group_layout.setSpacing(5)
-        price_label = QLabel("Price/Unit:")
+        price_label = QLabel(tr("Price/Unit:"))
         price_label.setStyleSheet(theme.form_label())
         price_group_layout.addWidget(price_label)
         price_input = QLineEdit()
-        price_input.setPlaceholderText("e.g. 150 Lei")
+        price_input.setPlaceholderText(tr("e.g. 150 Lei"))
         price_input.setFixedWidth(100)
         price_input.setStyleSheet(theme.line_edit())
         if price_per_unit > 0:
@@ -325,7 +328,7 @@ class BillablePartsSectionWidget(QWidget):
         # Total section
         subtotal = units * price_per_unit
         subtotal_label = QLabel(
-            f"{self.format_price(subtotal)} Lei" if subtotal > 0 else "0.00 Lei"
+            f"{self.format_price(subtotal)} {tr('Lei')}" if subtotal > 0 else tr("0.00 Lei")
         )
         subtotal_label.setStyleSheet(theme.form_label())
         item_layout.addWidget(subtotal_label, 2)
@@ -387,7 +390,7 @@ class BillablePartsSectionWidget(QWidget):
                 if layout and layout.count() > 3:
                     subtotal_label = layout.itemAt(3).widget()
                     if isinstance(subtotal_label, QLabel):
-                        subtotal_label.setText(f"{self.format_price(subtotal)} Lei")
+                        subtotal_label.setText(f"{self.format_price(subtotal)} {tr('Lei')}")
                         break
 
     def remove_part(self, part_id: int):
@@ -425,8 +428,8 @@ class BillablePartsSectionWidget(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A part named '{existing['part_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A part named '{name}' already exists.").format(name=existing["part_name"]),
                 )
                 return
 
@@ -435,9 +438,15 @@ class BillablePartsSectionWidget(QWidget):
 
                 self.load_data(restore_state=True)
 
-                show_info(self, "Success", f"Part '{part_name}' added successfully!")
+                show_info(
+                    self,
+                    tr("Success"),
+                    tr("Part '{name}' added successfully!").format(name=part_name),
+                )
             except Exception as e:
-                show_critical(self, "Error", f"Failed to add part: {str(e)}")
+                show_critical(
+                    self, tr("Error"), tr("Failed to add part: {error}").format(error=str(e))
+                )
 
     def update_list_style(self):
         """Update list widget background and height based on item count."""
@@ -628,4 +637,4 @@ class BillablePartsSectionWidget(QWidget):
     def update_total_cost_label(self):
         """Update the total cost label."""
         total = self.get_total_parts_cost()
-        self.total_cost_label.setText(f"{self.format_price(total)} Lei")
+        self.total_cost_label.setText(f"{self.format_price(total)} {tr('Lei')}")

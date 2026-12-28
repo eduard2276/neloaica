@@ -16,6 +16,7 @@ from src.database.models import (
     get_all_clients,
     get_all_employees,
 )
+from src.i18n import tr
 from src.styles import theme
 from src.widgets import NoScrollComboBox
 
@@ -45,7 +46,7 @@ class ReceiptInfoWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         # Form container with combined styling for group and labels
-        form_group = QGroupBox("Receipt Information")
+        form_group = QGroupBox(tr("Receipt Information"))
         form_group.setStyleSheet(theme.groupbox() + theme.form_label())
 
         form_layout = QFormLayout()
@@ -54,34 +55,34 @@ class ReceiptInfoWidget(QWidget):
 
         # Client dropdown
         self.client_combo = NoScrollComboBox()
-        self.client_combo.setPlaceholderText("Select a client")
+        self.client_combo.setPlaceholderText(tr("Select a client"))
         self.client_combo.currentIndexChanged.connect(self.on_client_changed)
         self.client_combo.setStyleSheet(theme.combobox())
-        form_layout.addRow("Client:", self.client_combo)
+        form_layout.addRow(tr("Client:"), self.client_combo)
 
         # Car dropdown
         self.car_combo = NoScrollComboBox()
-        self.car_combo.setPlaceholderText("Select a car")
+        self.car_combo.setPlaceholderText(tr("Select a car"))
         self.car_combo.setEnabled(False)
         self.car_combo.currentIndexChanged.connect(self.on_car_changed)
         self.car_combo.setStyleSheet(theme.combobox())
-        form_layout.addRow("Car:", self.car_combo)
+        form_layout.addRow(tr("Car:"), self.car_combo)
 
         # Car details (read-only except kilometers)
         self.plate_input = QLineEdit()
         self.plate_input.setReadOnly(True)
-        self.plate_input.setPlaceholderText("Plate number")
+        self.plate_input.setPlaceholderText(tr("Plate number"))
 
         self.vin_input = QLineEdit()
         self.vin_input.setReadOnly(True)
-        self.vin_input.setPlaceholderText("VIN")
+        self.vin_input.setPlaceholderText(tr("VIN"))
 
         self.model_input = QLineEdit()
         self.model_input.setReadOnly(True)
-        self.model_input.setPlaceholderText("Model")
+        self.model_input.setPlaceholderText(tr("Model"))
 
         self.km_input = QLineEdit()
-        self.km_input.setPlaceholderText("e.g. 120 000")
+        self.km_input.setPlaceholderText(tr("e.g. 120 000"))
         self.km_input.textChanged.connect(self.on_km_text_changed)
         self._km_updating = False  # Flag to prevent recursive updates
 
@@ -107,7 +108,7 @@ class ReceiptInfoWidget(QWidget):
             "QPushButton { background: transparent; border: none; font-size: 16px; }"
             " QPushButton:hover { background-color: #e0e0e0; border-radius: 4px; }"
         )
-        self.date_button.setToolTip("Pick a date")
+        self.date_button.setToolTip(tr("Pick a date"))
         self.date_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.date_button.clicked.connect(self.show_calendar)
 
@@ -116,18 +117,18 @@ class ReceiptInfoWidget(QWidget):
 
         self._selected_date = QDate.currentDate()
 
-        form_layout.addRow("Plate Number:", self.plate_input)
-        form_layout.addRow("VIN:", self.vin_input)
-        form_layout.addRow("Model:", self.model_input)
+        form_layout.addRow(tr("Plate Number:"), self.plate_input)
+        form_layout.addRow(tr("VIN:"), self.vin_input)
+        form_layout.addRow(tr("Model:"), self.model_input)
         # Executant dropdown
         self.executant_combo = NoScrollComboBox()
-        self.executant_combo.setPlaceholderText("Select an executant")
+        self.executant_combo.setPlaceholderText(tr("Select an executant"))
         self.executant_combo.currentIndexChanged.connect(self.on_executant_changed)
         self.executant_combo.setStyleSheet(theme.combobox())
 
-        form_layout.addRow("Kilometers:", self.km_input)
-        form_layout.addRow("Executant:", self.executant_combo)
-        form_layout.addRow("Date:", self.date_display)
+        form_layout.addRow(tr("Kilometers:"), self.km_input)
+        form_layout.addRow(tr("Executant:"), self.executant_combo)
+        form_layout.addRow(tr("Date:"), self.date_display)
 
         form_group.setLayout(form_layout)
         layout.addWidget(form_group)
@@ -147,7 +148,7 @@ class ReceiptInfoWidget(QWidget):
         # Populate executant dropdown
         self.executant_combo.blockSignals(True)
         self.executant_combo.clear()
-        self.executant_combo.addItem("Select an executant", None)
+        self.executant_combo.addItem(tr("Select an executant"), None)
         for emp in self.all_employees:
             display_text = f"{emp['first_name']} {emp['last_name']}"
             self.executant_combo.addItem(display_text, emp["id"])
@@ -162,7 +163,7 @@ class ReceiptInfoWidget(QWidget):
 
         # Populate client dropdown
         self.client_combo.clear()
-        self.client_combo.addItem("Select a client", None)
+        self.client_combo.addItem(tr("Select a client"), None)
         for client in self.all_clients:
             display_text = f"{client['first_name']} {client['last_name']}"
             self.client_combo.addItem(display_text, client["id"])
@@ -171,7 +172,7 @@ class ReceiptInfoWidget(QWidget):
             self.restore_form_state()
         else:
             self.car_combo.clear()
-            self.car_combo.addItem("Select a car", None)
+            self.car_combo.addItem(tr("Select a car"), None)
             self.car_combo.setEnabled(False)
             self.clear_car_details()
 
@@ -207,7 +208,7 @@ class ReceiptInfoWidget(QWidget):
     def on_client_changed(self, index):
         """Handle client selection change."""
         self.car_combo.clear()
-        self.car_combo.addItem("Select a car", None)
+        self.car_combo.addItem(tr("Select a car"), None)
 
         if index <= 0:
             self.car_combo.setEnabled(False)
@@ -346,7 +347,7 @@ class ReceiptInfoWidget(QWidget):
         from PySide6.QtWidgets import QVBoxLayout as QVBox
 
         dialog = QDialog(self)
-        dialog.setWindowTitle("Select Date")
+        dialog.setWindowTitle(tr("Select Date"))
         dialog.setMinimumSize(350, 300)
         dialog.setStyleSheet(theme.calendar_dialog())
 

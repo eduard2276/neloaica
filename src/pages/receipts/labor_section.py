@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from src.database.models.labor import add_labor as add_labor_to_db
 from src.database.models.labor import get_all_labor, get_labor_by_name
+from src.i18n import tr
 from src.styles import theme
 from src.utils import show_critical, show_info, show_warning
 from src.widgets import NoScrollComboBox
@@ -27,7 +28,7 @@ class AddLaborDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Add New Labor Service")
+        self.setWindowTitle(tr("Add New Labor Service"))
         self.setup_ui()
 
     def setup_ui(self):
@@ -46,9 +47,9 @@ class AddLaborDialog(QDialog):
 
         # Service Name field
         self.service_name_edit = QLineEdit()
-        self.service_name_edit.setPlaceholderText("Enter service name")
+        self.service_name_edit.setPlaceholderText(tr("Enter service name"))
         self.service_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Service:", self.service_name_edit)
+        form_layout.addRow(tr("Service:"), self.service_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -56,11 +57,11 @@ class AddLaborDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -88,7 +89,7 @@ class AddLaborDialog(QDialog):
     def accept(self):
         """Validate and accept the dialog."""
         if not self.get_service_name():
-            show_warning(self, "Validation Error", "Service name is required.")
+            show_warning(self, tr("Validation Error"), tr("Service name is required."))
             self.service_name_edit.setFocus()
             return
 
@@ -102,8 +103,10 @@ class LaborSectionWidget(QWidget):
     # Emits tuple: (labor_ids: list, total_cost: float)
     labor_changed = Signal(list, float)
 
-    def __init__(self, title="Labor Services"):
+    def __init__(self, title=None):
         super().__init__()
+        if title is None:
+            title = tr("Labor Services")
         self.title = title
         self.all_labor = []
         self.selected_labor = []  # List of labor IDs
@@ -134,7 +137,7 @@ class LaborSectionWidget(QWidget):
         add_new_labor_btn = QPushButton("➕")
         add_new_labor_btn.setStyleSheet(theme.button_add())
         add_new_labor_btn.setFixedSize(40, 40)
-        add_new_labor_btn.setToolTip("Add a new labor service to the database")
+        add_new_labor_btn.setToolTip(tr("Add a new labor service to the database"))
         add_new_labor_btn.clicked.connect(self.add_new_labor_to_database)
         top_layout.addWidget(add_new_labor_btn)
 
@@ -151,12 +154,12 @@ class LaborSectionWidget(QWidget):
         total_layout = QHBoxLayout()
         total_layout.setSpacing(10)
 
-        total_label = QLabel("Total Labor Cost:")
+        total_label = QLabel(tr("Total Labor Cost:"))
         total_label.setStyleSheet(theme.form_label())
         total_layout.addWidget(total_label)
 
         self.total_cost_input = QLineEdit()
-        self.total_cost_input.setPlaceholderText("e.g. 1 500.00 Lei")
+        self.total_cost_input.setPlaceholderText(tr("e.g. 1 500.00 Lei"))
         self.total_cost_input.setStyleSheet(theme.line_edit())
         self.total_cost_input.setMaximumWidth(200)
         self._cost_updating = False
@@ -186,7 +189,7 @@ class LaborSectionWidget(QWidget):
         # Block signals during update
         self.labor_combo.blockSignals(True)
         self.labor_combo.clear()
-        self.labor_combo.addItem("-- Select Labor Service --", None)
+        self.labor_combo.addItem(tr("-- Select Labor Service --"), None)
 
         # Add labor that aren't already selected
         for labor in self.all_labor:
@@ -343,8 +346,10 @@ class LaborSectionWidget(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A service named '{existing['service_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A service named '{name}' already exists.").format(
+                        name=existing["service_name"]
+                    ),
                 )
                 return
 
@@ -353,9 +358,17 @@ class LaborSectionWidget(QWidget):
 
                 self.load_data(restore_state=True)
 
-                show_info(self, "Success", f"Labor service '{service_name}' added successfully!")
+                show_info(
+                    self,
+                    tr("Success"),
+                    tr("Labor service '{name}' added successfully!").format(name=service_name),
+                )
             except Exception as e:
-                show_critical(self, "Error", f"Failed to add labor service: {str(e)}")
+                show_critical(
+                    self,
+                    tr("Error"),
+                    tr("Failed to add labor service: {error}").format(error=str(e)),
+                )
 
     def on_cost_text_changed(self, text):
         """Format cost input with thousand separators, allowing decimals."""

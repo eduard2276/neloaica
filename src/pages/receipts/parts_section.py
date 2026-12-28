@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from src.database.models.parts import add_part as add_part_to_db
 from src.database.models.parts import get_all_parts, get_part_by_name
+from src.i18n import tr
 from src.styles import theme
 from src.utils import show_critical, show_info, show_warning
 from src.widgets import NoScrollComboBox
@@ -27,7 +28,7 @@ class AddPartDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Add New Part")
+        self.setWindowTitle(tr("Add New Part"))
         self.setup_ui()
 
     def setup_ui(self):
@@ -46,9 +47,9 @@ class AddPartDialog(QDialog):
 
         # Part Name field
         self.part_name_edit = QLineEdit()
-        self.part_name_edit.setPlaceholderText("Enter part name")
+        self.part_name_edit.setPlaceholderText(tr("Enter part name"))
         self.part_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Part:", self.part_name_edit)
+        form_layout.addRow(tr("Part:"), self.part_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -56,11 +57,11 @@ class AddPartDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -88,7 +89,7 @@ class AddPartDialog(QDialog):
     def accept(self):
         """Validate and accept the dialog."""
         if not self.get_part_name():
-            show_warning(self, "Validation Error", "Part name is required.")
+            show_warning(self, tr("Validation Error"), tr("Part name is required."))
             self.part_name_edit.setFocus()
             return
 
@@ -101,8 +102,10 @@ class PartsSectionWidget(QWidget):
     # Signal to notify parent when parts list changes
     parts_changed = Signal(list)  # Emits list of selected part IDs
 
-    def __init__(self, title="Parts received from client"):
+    def __init__(self, title=None):
         super().__init__()
+        if title is None:
+            title = tr("Parts received from client")
         self.title = title
         self.all_parts = []
         self.selected_parts = []
@@ -127,13 +130,13 @@ class PartsSectionWidget(QWidget):
         part_selection_layout = QHBoxLayout()
 
         self.part_combo = NoScrollComboBox()
-        self.part_combo.setPlaceholderText("Select a part")
+        self.part_combo.setPlaceholderText(tr("Select a part"))
         self.part_combo.currentIndexChanged.connect(self.on_part_changed)
         self.part_combo.setStyleSheet(theme.combobox())
 
         # Add new part button
         self.add_new_part_btn = QPushButton("➕")
-        self.add_new_part_btn.setToolTip("Add new part to database")
+        self.add_new_part_btn.setToolTip(tr("Add new part to database"))
         self.add_new_part_btn.setFixedSize(44, 44)
         self.add_new_part_btn.clicked.connect(self.add_new_part_to_database)
         self.add_new_part_btn.setStyleSheet(theme.button_add())
@@ -163,7 +166,7 @@ class PartsSectionWidget(QWidget):
 
         # Clear and repopulate combo
         self.part_combo.clear()
-        self.part_combo.addItem("Select a part", None)
+        self.part_combo.addItem(tr("Select a part"), None)
 
         # Every catalog part stays in the dropdown so it can be added again.
         for part in self.all_parts:
@@ -292,8 +295,8 @@ class PartsSectionWidget(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A part named '{existing['part_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A part named '{name}' already exists.").format(name=existing["part_name"]),
                 )
                 return
 
@@ -302,9 +305,15 @@ class PartsSectionWidget(QWidget):
 
                 self.load_data()
 
-                show_info(self, "Success", f"Part '{part_name}' has been added to the database.")
+                show_info(
+                    self,
+                    tr("Success"),
+                    tr("Part '{name}' has been added to the database.").format(name=part_name),
+                )
             except Exception as e:
-                show_critical(self, "Error", f"Failed to add part: {str(e)}")
+                show_critical(
+                    self, tr("Error"), tr("Failed to add part: {error}").format(error=str(e))
+                )
 
     def set_data(self, part_ids: list):
         """Populate with existing part IDs."""

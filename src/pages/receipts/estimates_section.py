@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.i18n import tr
 from src.styles import theme
 
 
@@ -21,8 +22,10 @@ class EstimatesSectionWidget(QWidget):
 
     estimates_changed = Signal(float, str)
 
-    def __init__(self, title="Estimates"):
+    def __init__(self, title=None):
         super().__init__()
+        if title is None:
+            title = tr("Estimates")
         self.title = title
         self._cost_updating = False
         self._selected_date = QDate.currentDate()
@@ -44,11 +47,11 @@ class EstimatesSectionWidget(QWidget):
 
         # Estimate cost input
         self.estimate_cost_input = QLineEdit()
-        self.estimate_cost_input.setPlaceholderText("e.g. 1 500.00 Lei")
+        self.estimate_cost_input.setPlaceholderText(tr("e.g. 1 500.00 Lei"))
         self.estimate_cost_input.setStyleSheet(theme.line_edit())
         self.estimate_cost_input.setMaximumWidth(200)
         self.estimate_cost_input.textChanged.connect(self.on_cost_text_changed)
-        form_layout.addRow("Estimate Cost:", self.estimate_cost_input)
+        form_layout.addRow(tr("Estimate Cost:"), self.estimate_cost_input)
 
         # Estimated final date picker, same style as receipt info
         self.date_display = QLineEdit()
@@ -63,14 +66,14 @@ class EstimatesSectionWidget(QWidget):
             "QPushButton { background: transparent; border: none; font-size: 16px; } "
             "QPushButton:hover { background-color: #e0e0e0; border-radius: 4px; }"
         )
-        self.date_button.setToolTip("Pick estimated final date")
+        self.date_button.setToolTip(tr("Pick estimated final date"))
         self.date_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.date_button.clicked.connect(self.show_calendar)
 
         # Position button inside the input on the right side
         self.date_display.setTextMargins(0, 0, 30, 0)
 
-        form_layout.addRow("Estimated Final Date:", self.date_display)
+        form_layout.addRow(tr("Estimated Final Date:"), self.date_display)
 
         estimates_group.setLayout(form_layout)
         layout.addWidget(estimates_group)
@@ -169,7 +172,7 @@ class EstimatesSectionWidget(QWidget):
     def show_calendar(self):
         """Show a calendar popup to pick estimated final date."""
         dialog = QDialog(self)
-        dialog.setWindowTitle("Select Estimated Final Date")
+        dialog.setWindowTitle(tr("Select Estimated Final Date"))
         dialog.setMinimumSize(350, 300)
         dialog.setStyleSheet(theme.calendar_dialog())
 

@@ -23,8 +23,9 @@ from src.database.models import (
     get_part_by_name,
     update_part,
 )
+from src.i18n import tr
 from src.styles import theme
-from src.utils import show_warning
+from src.utils import localize_message_box, show_warning
 
 
 class PartDialog(QDialog):
@@ -36,10 +37,10 @@ class PartDialog(QDialog):
         self.setup_ui()
 
         if part_data:
-            self.setWindowTitle("Edit Part")
+            self.setWindowTitle(tr("Edit Part"))
             self.populate_data()
         else:
-            self.setWindowTitle("Add Part")
+            self.setWindowTitle(tr("Add Part"))
 
     def setup_ui(self):
         """Set up the dialog UI."""
@@ -57,9 +58,9 @@ class PartDialog(QDialog):
 
         # Part Name field
         self.part_name_edit = QLineEdit()
-        self.part_name_edit.setPlaceholderText("Enter part name")
+        self.part_name_edit.setPlaceholderText(tr("Enter part name"))
         self.part_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Part Name:", self.part_name_edit)
+        form_layout.addRow(tr("Part Name:"), self.part_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -67,11 +68,11 @@ class PartDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -109,7 +110,7 @@ class PartDialog(QDialog):
         data = self.get_data()
 
         if not data["part_name"]:
-            show_warning(self, "Validation Error", "Part name is required.")
+            show_warning(self, tr("Validation Error"), tr("Part name is required."))
             self.part_name_edit.setFocus()
             return
 
@@ -137,7 +138,7 @@ class PartsPage(QWidget):
         # Header
         header_layout = QHBoxLayout()
 
-        title = QLabel("🔧 Parts")
+        title = QLabel(tr("🔧 Parts"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
 
@@ -152,7 +153,7 @@ class PartsPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search parts...")
+        self.search_edit.setPlaceholderText(tr("Search parts..."))
         self.search_edit.textChanged.connect(self.filter_parts)
         self.search_edit.setStyleSheet(theme.search_input())
         toolbar_layout.addWidget(self.search_edit)
@@ -160,7 +161,7 @@ class PartsPage(QWidget):
         toolbar_layout.addSpacing(20)
 
         # Action buttons
-        add_btn = QPushButton("➕ Add Part")
+        add_btn = QPushButton(tr("➕ Add Part"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.add_part)
         toolbar_layout.addWidget(add_btn)
@@ -177,7 +178,7 @@ class PartsPage(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(50)
         self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(["ID", "Part Name", "Actions"])
+        self.table.setHorizontalHeaderLabels([tr("ID"), tr("Part Name"), tr("Actions")])
         self.table.doubleClicked.connect(self.edit_part)
 
         layout.addWidget(self.table)
@@ -258,8 +259,8 @@ class PartsPage(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A part named '{existing['part_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A part named '{name}' already exists.").format(name=existing["part_name"]),
                 )
                 return
             add_part(data["part_name"])
@@ -269,7 +270,7 @@ class PartsPage(QWidget):
         """Edit the selected part."""
         part_id = self.get_selected_part_id()
         if not part_id:
-            show_warning(self, "No Selection", "Please select a part to edit.")
+            show_warning(self, tr("No Selection"), tr("Please select a part to edit."))
             return
 
         # Find the part data
@@ -287,7 +288,7 @@ class PartsPage(QWidget):
         """Delete the selected part."""
         part_id = self.get_selected_part_id()
         if not part_id:
-            show_warning(self, "No Selection", "Please select a part to delete.")
+            show_warning(self, tr("No Selection"), tr("Please select a part to delete."))
             return
 
         # Find the part data for the confirmation message
@@ -296,10 +297,15 @@ class PartsPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
-        msg_box.setText(f"Are you sure you want to delete the part '{part_data['part_name']}'?")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
+        msg_box.setText(
+            tr("Are you sure you want to delete the part '{name}'?").format(
+                name=part_data["part_name"]
+            )
+        )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())
@@ -324,8 +330,8 @@ class PartsPage(QWidget):
             if existing and existing["id"] != part_id:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A part named '{existing['part_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A part named '{name}' already exists.").format(name=existing["part_name"]),
                 )
                 return
             update_part(part_id, data["part_name"])
@@ -339,10 +345,15 @@ class PartsPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
-        msg_box.setText(f"Are you sure you want to delete the part '{part_data['part_name']}'?")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
+        msg_box.setText(
+            tr("Are you sure you want to delete the part '{name}'?").format(
+                name=part_data["part_name"]
+            )
+        )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())

@@ -22,8 +22,9 @@ from src.database.models import (
     get_all_clients,
     update_client,
 )
+from src.i18n import tr
 from src.styles import theme
-from src.utils import show_warning
+from src.utils import localize_message_box, show_warning
 
 
 class ClientDialog(QDialog):
@@ -35,12 +36,12 @@ class ClientDialog(QDialog):
         self.setup_ui()
 
         if client:
-            self.setWindowTitle("Edit Client")
+            self.setWindowTitle(tr("Edit Client"))
             self.first_name_input.setText(client["first_name"])
             self.last_name_input.setText(client["last_name"])
             self.address_input.setText(client.get("address", ""))
         else:
-            self.setWindowTitle("Add Client")
+            self.setWindowTitle(tr("Add Client"))
 
     def setup_ui(self):
         """Setup the dialog UI."""
@@ -56,16 +57,16 @@ class ClientDialog(QDialog):
         form_layout.setSpacing(10)
 
         self.first_name_input = QLineEdit()
-        self.first_name_input.setPlaceholderText("Enter first name")
-        form_layout.addRow("First Name:", self.first_name_input)
+        self.first_name_input.setPlaceholderText(tr("Enter first name"))
+        form_layout.addRow(tr("First Name:"), self.first_name_input)
 
         self.last_name_input = QLineEdit()
-        self.last_name_input.setPlaceholderText("Enter last name")
-        form_layout.addRow("Last Name:", self.last_name_input)
+        self.last_name_input.setPlaceholderText(tr("Enter last name"))
+        form_layout.addRow(tr("Last Name:"), self.last_name_input)
 
         self.address_input = QLineEdit()
-        self.address_input.setPlaceholderText("Enter address")
-        form_layout.addRow("Address:", self.address_input)
+        self.address_input.setPlaceholderText(tr("Enter address"))
+        form_layout.addRow(tr("Address:"), self.address_input)
 
         layout.addLayout(form_layout)
 
@@ -73,12 +74,12 @@ class ClientDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.addStretch()
 
-        cancel_btn = QPushButton("Cancel")
+        cancel_btn = QPushButton(tr("Cancel"))
         cancel_btn.setStyleSheet(theme.button("cancel"))
         cancel_btn.clicked.connect(self.reject)
         button_layout.addWidget(cancel_btn)
 
-        save_btn = QPushButton("Save")
+        save_btn = QPushButton(tr("Save"))
         save_btn.setStyleSheet(theme.button("primary"))
         save_btn.clicked.connect(self.validate_and_accept)
         button_layout.addWidget(save_btn)
@@ -98,17 +99,17 @@ class ClientDialog(QDialog):
         address = self.address_input.text().strip()
 
         if not first_name:
-            show_warning(self, "Validation Error", "First name is required.")
+            show_warning(self, tr("Validation Error"), tr("First name is required."))
             self.first_name_input.setFocus()
             return
 
         if not last_name:
-            show_warning(self, "Validation Error", "Last name is required.")
+            show_warning(self, tr("Validation Error"), tr("Last name is required."))
             self.last_name_input.setFocus()
             return
 
         if not address:
-            show_warning(self, "Validation Error", "Address is required.")
+            show_warning(self, tr("Validation Error"), tr("Address is required."))
             self.address_input.setFocus()
             return
 
@@ -146,7 +147,7 @@ class ClientsPage(QWidget):
         # Header
         header_layout = QHBoxLayout()
 
-        title = QLabel("👥 Clients")
+        title = QLabel(tr("👥 Clients"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
 
@@ -161,7 +162,7 @@ class ClientsPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search clients by name...")
+        self.search_input.setPlaceholderText(tr("Search clients by name..."))
         self.search_input.setStyleSheet(theme.search_input())
         self.search_input.textChanged.connect(self.filter_clients)
         toolbar_layout.addWidget(self.search_input)
@@ -169,7 +170,7 @@ class ClientsPage(QWidget):
         toolbar_layout.addSpacing(20)
 
         # Action buttons
-        add_btn = QPushButton("➕ Add Client")
+        add_btn = QPushButton(tr("➕ Add Client"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.add_client)
         toolbar_layout.addWidget(add_btn)
@@ -187,7 +188,7 @@ class ClientsPage(QWidget):
         self.clients_table.verticalHeader().setDefaultSectionSize(50)
         self.clients_table.setColumnCount(5)
         self.clients_table.setHorizontalHeaderLabels(
-            ["ID", "First Name", "Last Name", "Address", "Actions"]
+            [tr("ID"), tr("First Name"), tr("Last Name"), tr("Address"), tr("Actions")]
         )
         self.clients_table.doubleClicked.connect(self.edit_client)
 
@@ -290,7 +291,7 @@ class ClientsPage(QWidget):
         """Open dialog to edit the selected client."""
         client = self.get_selected_client()
         if not client:
-            show_warning(self, "No Selection", "Please select a client to edit.")
+            show_warning(self, tr("No Selection"), tr("Please select a client to edit."))
             return
 
         dialog = ClientDialog(self, client)
@@ -304,16 +305,19 @@ class ClientsPage(QWidget):
         """Delete the selected client."""
         client = self.get_selected_client()
         if not client:
-            show_warning(self, "No Selection", "Please select a client to delete.")
+            show_warning(self, tr("No Selection"), tr("Please select a client to delete."))
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete {client['first_name']} {client['last_name']}?"
+            tr("Are you sure you want to delete {name}?").format(
+                name=f"{client['first_name']} {client['last_name']}"
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())
@@ -347,12 +351,15 @@ class ClientsPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete {client['first_name']} {client['last_name']}?"
+            tr("Are you sure you want to delete {name}?").format(
+                name=f"{client['first_name']} {client['last_name']}"
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())

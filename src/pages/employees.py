@@ -23,8 +23,9 @@ from src.database.models import (
     get_employee_by_name,
     update_employee,
 )
+from src.i18n import tr
 from src.styles import theme
-from src.utils import show_warning
+from src.utils import localize_message_box, show_warning
 
 
 class EmployeeDialog(QDialog):
@@ -36,11 +37,11 @@ class EmployeeDialog(QDialog):
         self.setup_ui()
 
         if employee:
-            self.setWindowTitle("Edit Employee")
+            self.setWindowTitle(tr("Edit Employee"))
             self.first_name_input.setText(employee["first_name"])
             self.last_name_input.setText(employee["last_name"])
         else:
-            self.setWindowTitle("Add Employee")
+            self.setWindowTitle(tr("Add Employee"))
 
     def setup_ui(self):
         """Setup the dialog UI."""
@@ -55,24 +56,24 @@ class EmployeeDialog(QDialog):
         form_layout.setSpacing(10)
 
         self.first_name_input = QLineEdit()
-        self.first_name_input.setPlaceholderText("Enter first name")
-        form_layout.addRow("First Name:", self.first_name_input)
+        self.first_name_input.setPlaceholderText(tr("Enter first name"))
+        form_layout.addRow(tr("First Name:"), self.first_name_input)
 
         self.last_name_input = QLineEdit()
-        self.last_name_input.setPlaceholderText("Enter last name")
-        form_layout.addRow("Last Name:", self.last_name_input)
+        self.last_name_input.setPlaceholderText(tr("Enter last name"))
+        form_layout.addRow(tr("Last Name:"), self.last_name_input)
 
         layout.addLayout(form_layout)
 
         button_layout = QHBoxLayout()
         button_layout.addStretch()
 
-        cancel_btn = QPushButton("Cancel")
+        cancel_btn = QPushButton(tr("Cancel"))
         cancel_btn.setStyleSheet(theme.button("cancel"))
         cancel_btn.clicked.connect(self.reject)
         button_layout.addWidget(cancel_btn)
 
-        save_btn = QPushButton("Save")
+        save_btn = QPushButton(tr("Save"))
         save_btn.setStyleSheet(theme.button("primary"))
         save_btn.clicked.connect(self.validate_and_accept)
         button_layout.addWidget(save_btn)
@@ -88,12 +89,12 @@ class EmployeeDialog(QDialog):
     def validate_and_accept(self):
         """Validate input and accept dialog."""
         if not self.first_name_input.text().strip():
-            show_warning(self, "Validation Error", "First name is required.")
+            show_warning(self, tr("Validation Error"), tr("First name is required."))
             self.first_name_input.setFocus()
             return
 
         if not self.last_name_input.text().strip():
-            show_warning(self, "Validation Error", "Last name is required.")
+            show_warning(self, tr("Validation Error"), tr("Last name is required."))
             self.last_name_input.setFocus()
             return
 
@@ -128,7 +129,7 @@ class EmployeesPage(QWidget):
         layout.setSpacing(20)
 
         header_layout = QHBoxLayout()
-        title = QLabel("🧑‍💼 Employees")
+        title = QLabel(tr("🧑‍💼 Employees"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
         layout.addLayout(header_layout)
@@ -140,14 +141,14 @@ class EmployeesPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search employees by name...")
+        self.search_input.setPlaceholderText(tr("Search employees by name..."))
         self.search_input.setStyleSheet(theme.search_input())
         self.search_input.textChanged.connect(self.filter_employees)
         toolbar_layout.addWidget(self.search_input)
 
         toolbar_layout.addSpacing(20)
 
-        add_btn = QPushButton("➕ Add Employee")
+        add_btn = QPushButton(tr("➕ Add Employee"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.add_employee)
         toolbar_layout.addWidget(add_btn)
@@ -163,7 +164,9 @@ class EmployeesPage(QWidget):
         self.employees_table.verticalHeader().setVisible(False)
         self.employees_table.verticalHeader().setDefaultSectionSize(50)
         self.employees_table.setColumnCount(4)
-        self.employees_table.setHorizontalHeaderLabels(["ID", "First Name", "Last Name", "Actions"])
+        self.employees_table.setHorizontalHeaderLabels(
+            [tr("ID"), tr("First Name"), tr("Last Name"), tr("Actions")]
+        )
         self.employees_table.doubleClicked.connect(self.edit_employee)
 
         layout.addWidget(self.employees_table)
@@ -237,8 +240,10 @@ class EmployeesPage(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"An employee named '{existing['first_name']} {existing['last_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("An employee named '{name}' already exists.").format(
+                        name=f"{existing['first_name']} {existing['last_name']}"
+                    ),
                 )
                 return
             add_employee(data["first_name"], data["last_name"])
@@ -249,7 +254,7 @@ class EmployeesPage(QWidget):
         """Open dialog to edit the selected employee."""
         selected = self.employees_table.selectionModel().selectedRows()
         if not selected:
-            show_warning(self, "No Selection", "Please select an employee to edit.")
+            show_warning(self, tr("No Selection"), tr("Please select an employee to edit."))
             return
 
         row = selected[0].row()
@@ -269,8 +274,10 @@ class EmployeesPage(QWidget):
             if existing and existing["id"] != employee_id:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"An employee named '{existing['first_name']} {existing['last_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("An employee named '{name}' already exists.").format(
+                        name=f"{existing['first_name']} {existing['last_name']}"
+                    ),
                 )
                 return
             update_employee(emp["id"], data["first_name"], data["last_name"])
@@ -284,10 +291,15 @@ class EmployeesPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
-        msg_box.setText(f"Are you sure you want to delete {emp['first_name']} {emp['last_name']}?")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
+        msg_box.setText(
+            tr("Are you sure you want to delete {name}?").format(
+                name=f"{emp['first_name']} {emp['last_name']}"
+            )
+        )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
         msg_box.setStyleSheet(theme.message_box_confirm())
 

@@ -13,8 +13,10 @@ from src.database.connection import DatabaseConnection
 from src.database.models.settings import (
     create_settings_table,
     get_all_settings,
+    get_language,
     get_receipt_number,
     get_tva,
+    update_language,
     update_receipt_number,
     update_tva,
 )
@@ -43,6 +45,7 @@ class TestCreateTable:
         assert row is not None
         assert row["tva"] == 21.0
         assert row["receipt_number"] == 1
+        assert row["language"] == "en"
 
     def test_only_one_row(self):
         row = DatabaseConnection().fetchone("SELECT COUNT(*) AS n FROM settings")
@@ -110,6 +113,7 @@ class TestAllSettings:
         assert row["id"] == 1
         assert row["tva"] == 21.0
         assert row["receipt_number"] == 1
+        assert row["language"] == "en"
 
     def test_after_updates(self):
         update_tva(5.5)
@@ -122,4 +126,13 @@ class TestAllSettings:
         DatabaseConnection().execute("DELETE FROM settings")
         DatabaseConnection().commit()
         row = get_all_settings()
-        assert row == {"id": 1, "tva": 21.0, "receipt_number": 1}
+        assert row == {"id": 1, "tva": 21.0, "receipt_number": 1, "language": "en"}
+
+
+class TestLanguage:
+    def test_new_database_is_english(self):
+        assert get_language() == "en"
+
+    def test_update_to_romanian_persists(self):
+        update_language("ro")
+        assert get_language() == "ro"

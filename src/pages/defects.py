@@ -23,8 +23,9 @@ from src.database.models import (
     get_defect_by_name,
     update_defect,
 )
+from src.i18n import tr
 from src.styles import theme
-from src.utils import show_warning
+from src.utils import localize_message_box, show_warning
 
 
 class DefectDialog(QDialog):
@@ -36,10 +37,10 @@ class DefectDialog(QDialog):
         self.setup_ui()
 
         if defect_data:
-            self.setWindowTitle("Edit Defect")
+            self.setWindowTitle(tr("Edit Defect"))
             self.populate_data()
         else:
-            self.setWindowTitle("Add Defect")
+            self.setWindowTitle(tr("Add Defect"))
 
     def setup_ui(self):
         """Set up the dialog UI."""
@@ -57,9 +58,9 @@ class DefectDialog(QDialog):
 
         # Defect Name field
         self.defect_name_edit = QLineEdit()
-        self.defect_name_edit.setPlaceholderText("Enter defect description")
+        self.defect_name_edit.setPlaceholderText(tr("Enter defect description"))
         self.defect_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Defect:", self.defect_name_edit)
+        form_layout.addRow(tr("Defect:"), self.defect_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -67,11 +68,11 @@ class DefectDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -109,7 +110,7 @@ class DefectDialog(QDialog):
         data = self.get_data()
 
         if not data["defect_name"]:
-            show_warning(self, "Validation Error", "Defect description is required.")
+            show_warning(self, tr("Validation Error"), tr("Defect description is required."))
             self.defect_name_edit.setFocus()
             return
 
@@ -137,7 +138,7 @@ class DefectsPage(QWidget):
         # Header
         header_layout = QHBoxLayout()
 
-        title = QLabel("⚠️ Defects")
+        title = QLabel(tr("⚠️ Defects"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
 
@@ -152,7 +153,7 @@ class DefectsPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search defects...")
+        self.search_edit.setPlaceholderText(tr("Search defects..."))
         self.search_edit.textChanged.connect(self.filter_defects)
         self.search_edit.setStyleSheet(theme.search_input())
         toolbar_layout.addWidget(self.search_edit)
@@ -160,7 +161,7 @@ class DefectsPage(QWidget):
         toolbar_layout.addSpacing(20)
 
         # Action buttons
-        add_btn = QPushButton("➕ Add Defect")
+        add_btn = QPushButton(tr("➕ Add Defect"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.add_defect)
         toolbar_layout.addWidget(add_btn)
@@ -177,7 +178,7 @@ class DefectsPage(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(50)
         self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(["ID", "Defect", "Actions"])
+        self.table.setHorizontalHeaderLabels([tr("ID"), tr("Defect"), tr("Actions")])
         self.table.doubleClicked.connect(self.edit_defect)
 
         layout.addWidget(self.table)
@@ -258,8 +259,10 @@ class DefectsPage(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A defect named '{existing['defect_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A defect named '{name}' already exists.").format(
+                        name=existing["defect_name"]
+                    ),
                 )
                 return
             add_defect(data["defect_name"])
@@ -269,7 +272,7 @@ class DefectsPage(QWidget):
         """Edit the selected defect."""
         defect_id = self.get_selected_defect_id()
         if not defect_id:
-            show_warning(self, "No Selection", "Please select a defect to edit.")
+            show_warning(self, tr("No Selection"), tr("Please select a defect to edit."))
             return
 
         # Find the defect data
@@ -287,7 +290,7 @@ class DefectsPage(QWidget):
         """Delete the selected defect."""
         defect_id = self.get_selected_defect_id()
         if not defect_id:
-            show_warning(self, "No Selection", "Please select a defect to delete.")
+            show_warning(self, tr("No Selection"), tr("Please select a defect to delete."))
             return
 
         # Find the defect data for the confirmation message
@@ -296,12 +299,15 @@ class DefectsPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete the defect '{defect_data['defect_name']}'?"
+            tr("Are you sure you want to delete the defect '{name}'?").format(
+                name=defect_data["defect_name"]
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())
@@ -326,8 +332,10 @@ class DefectsPage(QWidget):
             if existing and existing["id"] != defect_id:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A defect named '{existing['defect_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A defect named '{name}' already exists.").format(
+                        name=existing["defect_name"]
+                    ),
                 )
                 return
             update_defect(defect_id, data["defect_name"])
@@ -341,12 +349,15 @@ class DefectsPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete the defect '{defect_data['defect_name']}'?"
+            tr("Are you sure you want to delete the defect '{name}'?").format(
+                name=defect_data["defect_name"]
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())

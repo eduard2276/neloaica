@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from src.database.models import get_all_defects
 from src.database.models.defects import add_defect as add_defect_to_db
 from src.database.models.defects import get_defect_by_name
+from src.i18n import tr
 from src.styles import theme
 from src.utils import show_critical, show_info, show_warning
 from src.widgets import NoScrollComboBox
@@ -28,7 +29,7 @@ class AddDefectDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Add New Defect")
+        self.setWindowTitle(tr("Add New Defect"))
         self.setup_ui()
 
     def setup_ui(self):
@@ -47,9 +48,9 @@ class AddDefectDialog(QDialog):
 
         # Defect Name field
         self.defect_name_edit = QLineEdit()
-        self.defect_name_edit.setPlaceholderText("Enter defect description")
+        self.defect_name_edit.setPlaceholderText(tr("Enter defect description"))
         self.defect_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Defect:", self.defect_name_edit)
+        form_layout.addRow(tr("Defect:"), self.defect_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -57,11 +58,11 @@ class AddDefectDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -89,7 +90,7 @@ class AddDefectDialog(QDialog):
     def accept(self):
         """Validate and accept the dialog."""
         if not self.get_defect_name():
-            show_warning(self, "Validation Error", "Defect description is required.")
+            show_warning(self, tr("Validation Error"), tr("Defect description is required."))
             self.defect_name_edit.setFocus()
             return
 
@@ -102,8 +103,10 @@ class DefectsSectionWidget(QWidget):
     # Signal to notify parent when defects list changes
     defects_changed = Signal(list)  # Emits list of selected defect IDs
 
-    def __init__(self, title="Defects by the Client"):
+    def __init__(self, title=None):
         super().__init__()
+        if title is None:
+            title = tr("Defects by the Client")
         self.title = title
         self.all_defects = []
         self.selected_defects = []
@@ -127,14 +130,14 @@ class DefectsSectionWidget(QWidget):
         defect_selection_layout = QHBoxLayout()
 
         self.defect_combo = NoScrollComboBox()
-        self.defect_combo.setPlaceholderText("Select a defect")
+        self.defect_combo.setPlaceholderText(tr("Select a defect"))
         self.defect_combo.currentIndexChanged.connect(self.on_defect_changed)
         self.defect_combo.setStyleSheet(theme.combobox())
 
         # Add new defect button
         self.add_new_defect_btn = QPushButton("➕")
         self.add_new_defect_btn.setFixedSize(44, 44)
-        self.add_new_defect_btn.setToolTip("Add new defect to database")
+        self.add_new_defect_btn.setToolTip(tr("Add new defect to database"))
         self.add_new_defect_btn.clicked.connect(self.add_new_defect_to_database)
         self.add_new_defect_btn.setStyleSheet(theme.button_add())
 
@@ -164,7 +167,7 @@ class DefectsSectionWidget(QWidget):
 
         # Populate defects dropdown
         self.defect_combo.clear()
-        self.defect_combo.addItem("Select a defect", None)
+        self.defect_combo.addItem(tr("Select a defect"), None)
         for defect in self.all_defects:
             # Only add if not already selected
             if defect["id"] not in self.selected_defects:
@@ -283,8 +286,10 @@ class DefectsSectionWidget(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A defect named '{existing['defect_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A defect named '{name}' already exists.").format(
+                        name=existing["defect_name"]
+                    ),
                 )
                 return
 
@@ -301,9 +306,15 @@ class DefectsSectionWidget(QWidget):
                     self.defect_combo.addItem(defect_name, new_defect_id)
                     self.defect_combo.blockSignals(False)
 
-                show_info(self, "Success", f"Defect '{defect_name}' added successfully!")
+                show_info(
+                    self,
+                    tr("Success"),
+                    tr("Defect '{name}' added successfully!").format(name=defect_name),
+                )
             except Exception as e:
-                show_critical(self, "Error", f"Failed to add defect: {str(e)}")
+                show_critical(
+                    self, tr("Error"), tr("Failed to add defect: {error}").format(error=str(e))
+                )
 
     def update_list_style(self):
         """Update list widget background and height based on item count."""

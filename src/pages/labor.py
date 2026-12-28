@@ -23,8 +23,9 @@ from src.database.models import (
     get_labor_by_name,
     update_labor,
 )
+from src.i18n import tr
 from src.styles import theme
-from src.utils import show_warning
+from src.utils import localize_message_box, show_warning
 
 
 class LaborDialog(QDialog):
@@ -36,10 +37,10 @@ class LaborDialog(QDialog):
         self.setup_ui()
 
         if labor_data:
-            self.setWindowTitle("Edit Service")
+            self.setWindowTitle(tr("Edit Service"))
             self.populate_data()
         else:
-            self.setWindowTitle("Add Service")
+            self.setWindowTitle(tr("Add Service"))
 
     def setup_ui(self):
         """Set up the dialog UI."""
@@ -57,9 +58,9 @@ class LaborDialog(QDialog):
 
         # Service Name field
         self.service_name_edit = QLineEdit()
-        self.service_name_edit.setPlaceholderText("Enter service name")
+        self.service_name_edit.setPlaceholderText(tr("Enter service name"))
         self.service_name_edit.setMinimumHeight(35)
-        form_layout.addRow("Service Name:", self.service_name_edit)
+        form_layout.addRow(tr("Service Name:"), self.service_name_edit)
 
         layout.addLayout(form_layout)
 
@@ -67,11 +68,11 @@ class LaborDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.setSpacing(10)
 
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setMinimumHeight(40)
         self.save_button.clicked.connect(self.accept)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.clicked.connect(self.reject)
 
@@ -109,7 +110,7 @@ class LaborDialog(QDialog):
         data = self.get_data()
 
         if not data["service_name"]:
-            show_warning(self, "Validation Error", "Service name is required.")
+            show_warning(self, tr("Validation Error"), tr("Service name is required."))
             self.service_name_edit.setFocus()
             return
 
@@ -137,7 +138,7 @@ class LaborPage(QWidget):
         # Header
         header_layout = QHBoxLayout()
 
-        title = QLabel("⚙️ Labor Services")
+        title = QLabel(tr("⚙️ Labor Services"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
 
@@ -152,7 +153,7 @@ class LaborPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search services...")
+        self.search_edit.setPlaceholderText(tr("Search services..."))
         self.search_edit.textChanged.connect(self.filter_labor)
         self.search_edit.setStyleSheet(theme.search_input())
         toolbar_layout.addWidget(self.search_edit)
@@ -160,7 +161,7 @@ class LaborPage(QWidget):
         toolbar_layout.addSpacing(20)
 
         # Action buttons
-        add_btn = QPushButton("➕ Add Service")
+        add_btn = QPushButton(tr("➕ Add Service"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.add_labor)
         toolbar_layout.addWidget(add_btn)
@@ -177,7 +178,7 @@ class LaborPage(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(50)
         self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(["ID", "Service Name", "Actions"])
+        self.table.setHorizontalHeaderLabels([tr("ID"), tr("Service Name"), tr("Actions")])
         self.table.doubleClicked.connect(self.edit_labor)
 
         layout.addWidget(self.table)
@@ -260,8 +261,10 @@ class LaborPage(QWidget):
             if existing:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A service named '{existing['service_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A service named '{name}' already exists.").format(
+                        name=existing["service_name"]
+                    ),
                 )
                 return
             add_labor(data["service_name"])
@@ -271,7 +274,7 @@ class LaborPage(QWidget):
         """Edit the selected labor service."""
         labor_id = self.get_selected_labor_id()
         if not labor_id:
-            show_warning(self, "No Selection", "Please select a service to edit.")
+            show_warning(self, tr("No Selection"), tr("Please select a service to edit."))
             return
 
         # Find the labor data
@@ -289,7 +292,7 @@ class LaborPage(QWidget):
         """Delete the selected labor service."""
         labor_id = self.get_selected_labor_id()
         if not labor_id:
-            show_warning(self, "No Selection", "Please select a service to delete.")
+            show_warning(self, tr("No Selection"), tr("Please select a service to delete."))
             return
 
         # Find the labor data for the confirmation message
@@ -298,12 +301,15 @@ class LaborPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete the service '{labor_data['service_name']}'?"
+            tr("Are you sure you want to delete the service '{name}'?").format(
+                name=labor_data["service_name"]
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())
@@ -328,8 +334,10 @@ class LaborPage(QWidget):
             if existing and existing["id"] != labor_id:
                 show_warning(
                     self,
-                    "Duplicate Entry",
-                    f"A service named '{existing['service_name']}' already exists.",
+                    tr("Duplicate Entry"),
+                    tr("A service named '{name}' already exists.").format(
+                        name=existing["service_name"]
+                    ),
                 )
                 return
             update_labor(labor_id, data["service_name"])
@@ -343,12 +351,15 @@ class LaborPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete the service '{labor_data['service_name']}'?"
+            tr("Are you sure you want to delete the service '{name}'?").format(
+                name=labor_data["service_name"]
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())

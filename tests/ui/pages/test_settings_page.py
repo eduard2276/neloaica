@@ -162,6 +162,27 @@ class TestSaveValidation:
         u_tva.assert_called_once_with(19.5)
         u_num.assert_called_once_with(42)
 
+    def test_choosing_romanian_stores_ro(self, qapp):
+        with (
+            patch("src.pages.settings.get_tva", return_value=21.0),
+            patch("src.pages.settings.get_receipt_number", return_value=1),
+            patch("src.pages.settings.get_language", return_value="en"),
+        ):
+            from src.pages.settings import SettingsPage
+
+            page = SettingsPage()
+        page.set_editing(True)
+        page.tva_input.setText("21")
+        page.receipt_number_input.setText("1")
+        page.language_combo.setCurrentIndex(page.language_combo.findData("ro"))
+        with (
+            patch("src.pages.settings.update_tva"),
+            patch("src.pages.settings.update_receipt_number"),
+            patch("src.pages.settings.update_language") as update_language,
+        ):
+            page.save_settings()
+        update_language.assert_called_once_with("ro")
+
 
 # ===========================================================================
 # TestEditCancelToggle

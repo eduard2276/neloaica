@@ -502,6 +502,7 @@ class ThemeManager:
                 font-weight: bold;
                 padding: 8px 12px;
                 border-radius: 4px;
+                min-height: 22px;
             }}
         """
 

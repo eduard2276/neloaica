@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
 
 from src import __version__
 from src.database import init_database
+from src.database.models import get_language
+from src.i18n import set_language, tr
 from src.pages import (
     CarsPage,
     ClientsPage,
@@ -103,14 +105,14 @@ class Sidebar(QWidget):
     def _build_nav_list(self) -> QListWidget:
         """Build the navigation list with all the page entries."""
         nav_list = QListWidget()
-        nav_list.addItem(QListWidgetItem("👥  Clients"))
-        nav_list.addItem(QListWidgetItem("🚗  Cars"))
-        nav_list.addItem(QListWidgetItem("⚙️  Labor"))
-        nav_list.addItem(QListWidgetItem("🔧  Parts"))
-        nav_list.addItem(QListWidgetItem("⚠️  Defects"))
-        nav_list.addItem(QListWidgetItem("🧑‍💼  Employees"))
-        nav_list.addItem(QListWidgetItem("🧾  Receipts"))
-        nav_list.addItem(QListWidgetItem("⚙️  Settings"))
+        nav_list.addItem(QListWidgetItem(f"👥  {tr('Clients')}"))
+        nav_list.addItem(QListWidgetItem(f"🚗  {tr('Cars')}"))
+        nav_list.addItem(QListWidgetItem(f"⚙️  {tr('Labor')}"))
+        nav_list.addItem(QListWidgetItem(f"🔧  {tr('Parts')}"))
+        nav_list.addItem(QListWidgetItem(f"⚠️  {tr('Defects')}"))
+        nav_list.addItem(QListWidgetItem(f"🧑‍💼  {tr('Employees')}"))
+        nav_list.addItem(QListWidgetItem(f"🧾  {tr('Receipts')}"))
+        nav_list.addItem(QListWidgetItem(f"⚙️  {tr('Settings')}"))
         nav_list.setCurrentRow(0)
         nav_list.currentRowChanged.connect(self.on_page_changed)
         return nav_list
@@ -233,6 +235,7 @@ def main():
     app.setWindowIcon(_resolve_app_icon())
 
     bootstrap()
+    set_language(get_language())
 
     window = MainWindow()
     window.show()

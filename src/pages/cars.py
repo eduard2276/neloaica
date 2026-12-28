@@ -1,9 +1,13 @@
 """Cars page."""
 
+import sqlite3
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -11,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -24,9 +29,31 @@ from src.database.models import (
     get_clients_for_dropdown,
     update_car,
 )
-from src.pages.car_documents import CarDocumentsDialog
+from src.database.models.car_documents import add_car_document, validate_car_document
+from src.i18n import tr
+from src.pages.car_documents import AddCarDocumentDialog, CarDocumentsDialog
 from src.styles import theme
-from src.utils import show_critical, show_warning
+from src.utils import localize_message_box, show_critical, show_warning
+
+
+class ElidedLabel(QLabel):
+    """Single-line label that shows "..." instead of growing when the text is too long."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self._full_text = text
+        self.setToolTip(text)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+        self._elide()
+
+    def _elide(self):
+        metrics = self.fontMetrics()
+        self.setText(metrics.elidedText(self._full_text, Qt.TextElideMode.ElideRight, self.width()))
+
+    def resizeEvent(self, event):  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        self._elide()
 
 
 class CarDialog(QDialog):
@@ -39,10 +66,12 @@ class CarDialog(QDialog):
         # Sort clients alphabetically by name
         self.clients.sort(key=lambda c: c["name"].lower())
         self._km_updating = False
+        self.pending_documents: list[tuple[str, Path]] = []
+        self.document_rows: list[QWidget] = []
         self.setup_ui()
 
         if car:
-            self.setWindowTitle("Edit Car")
+            self.setWindowTitle(tr("Edit Car"))
             # Set client dropdown
             for i in range(self.client_combo.count()):
                 if self.client_combo.itemData(i) == car["client_id"]:
@@ -55,7 +84,7 @@ class CarDialog(QDialog):
             if km_value > 0:
                 self.kilometers_input.setText(self.format_kilometers(km_value))
         else:
-            self.setWindowTitle("Add Car")
+            self.setWindowTitle(tr("Add Car"))
 
     def setup_ui(self):
         """Setup the dialog UI."""
@@ -72,46 +101,123 @@ class CarDialog(QDialog):
 
         # Client dropdown
         self.client_combo = QComboBox()
-        self.client_combo.addItem("-- Select Client --", None)
+        self.client_combo.addItem(tr("-- Select Client --"), None)
         for client in self.clients:
             self.client_combo.addItem(client["name"], client["id"])
-        form_layout.addRow("Client:", self.client_combo)
+        form_layout.addRow(tr("Client:"), self.client_combo)
 
         self.plate_input = QLineEdit()
-        self.plate_input.setPlaceholderText("Enter plate number (e.g., ABC-1234)")
-        form_layout.addRow("Plate Number:", self.plate_input)
+        self.plate_input.setPlaceholderText(tr("Enter plate number (e.g., ABC-1234)"))
+        form_layout.addRow(tr("Plate Number:"), self.plate_input)
 
         self.vin_input = QLineEdit()
-        self.vin_input.setPlaceholderText("Enter VIN (17 characters)")
+        self.vin_input.setPlaceholderText(tr("Enter VIN (17 characters)"))
         self.vin_input.setMaxLength(17)
-        form_layout.addRow("VIN:", self.vin_input)
+        form_layout.addRow(tr("VIN:"), self.vin_input)
 
         self.model_input = QLineEdit()
-        self.model_input.setPlaceholderText("Enter model (e.g., Audi A4)")
-        form_layout.addRow("Model:", self.model_input)
+        self.model_input.setPlaceholderText(tr("Enter model (e.g., Audi A4)"))
+        form_layout.addRow(tr("Model:"), self.model_input)
 
         self.kilometers_input = QLineEdit()
-        self.kilometers_input.setPlaceholderText("e.g. 120 000")
+        self.kilometers_input.setPlaceholderText(tr("e.g. 120 000"))
         self.kilometers_input.textChanged.connect(self.on_km_text_changed)
-        form_layout.addRow("Kilometers:", self.kilometers_input)
+        form_layout.addRow(tr("Kilometers:"), self.kilometers_input)
 
         layout.addLayout(form_layout)
+
+        # Documents are attached when the car is created; existing cars use the
+        # Documents button in the cars table.
+        if self.car is None:
+            layout.addLayout(self._build_documents_section())
 
         # Buttons
         button_layout = QHBoxLayout()
         button_layout.addStretch()
 
-        cancel_btn = QPushButton("Cancel")
+        cancel_btn = QPushButton(tr("Cancel"))
         cancel_btn.setStyleSheet(theme.button("cancel"))
         cancel_btn.clicked.connect(self.reject)
         button_layout.addWidget(cancel_btn)
 
-        save_btn = QPushButton("Save")
+        save_btn = QPushButton(tr("Save"))
         save_btn.setStyleSheet(theme.button("primary"))
         save_btn.clicked.connect(self.validate_and_accept)
         button_layout.addWidget(save_btn)
 
         layout.addLayout(button_layout)
+
+    def _build_documents_section(self) -> QVBoxLayout:
+        section = QVBoxLayout()
+        section.setSpacing(8)
+        section.addWidget(QLabel(tr("Documents:")))
+
+        # One row per queued document: its name and its own delete button.
+        self.documents_layout = QVBoxLayout()
+        self.documents_layout.setSpacing(4)
+        section.addLayout(self.documents_layout)
+
+        row = QHBoxLayout()
+        add_btn = QPushButton(tr("Add document"))
+        add_btn.setStyleSheet(theme.button("success"))
+        add_btn.clicked.connect(self.add_pending_document)
+        row.addWidget(add_btn)
+        row.addStretch()
+        section.addLayout(row)
+        return section
+
+    def add_pending_document(self):
+        """Pick a file and queue it to be attached once the car is saved."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self, tr("Choose a document"), "", tr("Documents (*.pdf *.jpg *.jpeg *.png)")
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        try:
+            validate_car_document(path)
+        except ValueError as exc:
+            show_warning(self, tr("Invalid document"), str(exc))
+            return
+        except OSError:
+            show_critical(self, tr("Error"), tr("The document could not be attached."))
+            return
+
+        prompt = AddCarDocumentDialog(path.stem, self)
+        if prompt.exec() != QDialog.DialogCode.Accepted:
+            return
+        name = prompt.name.text().strip()
+        if not name:
+            show_warning(self, tr("Invalid document"), tr("Enter a name for the document."))
+            return
+        self.pending_documents.append((name, path))
+        self._add_document_row(f"{name} — {path.name}")
+
+    def _add_document_row(self, text: str):
+        row = QWidget()
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(8)
+
+        label = ElidedLabel(text)
+        label.setStyleSheet("color: #2c3e50; font-size: 14px;")
+        row_layout.addWidget(label, 1)
+
+        delete_btn = QPushButton("🗑️")
+        delete_btn.setStyleSheet(theme.button_icon("delete"))
+        delete_btn.setToolTip(tr("Delete"))
+        delete_btn.clicked.connect(lambda checked=False, r=row: self.remove_pending_document(r))
+        row_layout.addWidget(delete_btn)
+
+        self.document_rows.append(row)
+        self.documents_layout.addWidget(row)
+
+    def remove_pending_document(self, row: QWidget):
+        index = self.document_rows.index(row)
+        del self.document_rows[index]
+        del self.pending_documents[index]
+        self.documents_layout.removeWidget(row)
+        row.deleteLater()
 
     def on_km_text_changed(self, text):
         """Handle kilometers input change with formatting."""
@@ -188,13 +294,13 @@ class CarDialog(QDialog):
 
         # Validate client selection
         if not client_id:
-            show_warning(self, "Validation Error", "Please select a client.")
+            show_warning(self, tr("Validation Error"), tr("Please select a client."))
             self.client_combo.setFocus()
             return
 
         # Validate plate number
         if not plate_number:
-            show_warning(self, "Validation Error", "Plate number is required.")
+            show_warning(self, tr("Validation Error"), tr("Plate number is required."))
             self.plate_input.setFocus()
             return
 
@@ -202,8 +308,8 @@ class CarDialog(QDialog):
         if "-" not in plate_number:
             show_warning(
                 self,
-                "Validation Error",
-                "Plate number must contain at least one dash (e.g., ABC-1234).",
+                tr("Validation Error"),
+                tr("Plate number must contain at least one dash (e.g., ABC-1234)."),
             )
             self.plate_input.setFocus()
             return
@@ -213,38 +319,38 @@ class CarDialog(QDialog):
         if plate_alphanumeric.isdigit():
             show_warning(
                 self,
-                "Validation Error",
-                "Plate number cannot contain only numbers. It must include letters.",
+                tr("Validation Error"),
+                tr("Plate number cannot contain only numbers. It must include letters."),
             )
             self.plate_input.setFocus()
             return
 
         # Validate VIN
         if not vin:
-            show_warning(self, "Validation Error", "VIN is required.")
+            show_warning(self, tr("Validation Error"), tr("VIN is required."))
             self.vin_input.setFocus()
             return
 
         if len(vin) != 17:
-            show_warning(self, "Validation Error", "VIN must be exactly 17 characters.")
+            show_warning(self, tr("Validation Error"), tr("VIN must be exactly 17 characters."))
             self.vin_input.setFocus()
             return
 
         # Validate model
         if not model:
-            show_warning(self, "Validation Error", "Model is required.")
+            show_warning(self, tr("Validation Error"), tr("Model is required."))
             self.model_input.setFocus()
             return
 
         # Validate kilometers
         if not kilometers_text:
-            show_warning(self, "Validation Error", "Kilometers is required.")
+            show_warning(self, tr("Validation Error"), tr("Kilometers is required."))
             self.kilometers_input.setFocus()
             return
 
         kilometers_value = self.parse_kilometers(kilometers_text)
         if kilometers_value < 0:
-            show_warning(self, "Validation Error", "Kilometers must be a positive number.")
+            show_warning(self, tr("Validation Error"), tr("Kilometers must be a positive number."))
             self.kilometers_input.setFocus()
             return
 
@@ -285,7 +391,7 @@ class CarsPage(QWidget):
         # Header
         header_layout = QHBoxLayout()
 
-        title = QLabel("🚗 Cars")
+        title = QLabel(tr("🚗 Cars"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
 
@@ -300,7 +406,7 @@ class CarsPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search cars by plate, VIN, model or client...")
+        self.search_input.setPlaceholderText(tr("Search cars by plate, VIN, model or client..."))
         self.search_input.setStyleSheet(theme.search_input())
         self.search_input.textChanged.connect(self.filter_cars)
         toolbar_layout.addWidget(self.search_input)
@@ -308,7 +414,7 @@ class CarsPage(QWidget):
         toolbar_layout.addSpacing(20)
 
         # Action buttons
-        add_btn = QPushButton("➕ Add Car")
+        add_btn = QPushButton(tr("➕ Add Car"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.add_car)
         toolbar_layout.addWidget(add_btn)
@@ -326,7 +432,15 @@ class CarsPage(QWidget):
         self.cars_table.verticalHeader().setDefaultSectionSize(50)
         self.cars_table.setColumnCount(7)
         self.cars_table.setHorizontalHeaderLabels(
-            ["ID", "Client", "Plate Number", "VIN", "Model", "Kilometers", "Actions"]
+            [
+                tr("ID"),
+                tr("Client"),
+                tr("Plate Number"),
+                tr("VIN"),
+                tr("Model"),
+                tr("Kilometers"),
+                tr("Actions"),
+            ]
         )
         self.cars_table.doubleClicked.connect(self.edit_car)
 
@@ -371,7 +485,7 @@ class CarsPage(QWidget):
             self.cars_table.setItem(row, 3, QTableWidgetItem(car["vin"]))
             self.cars_table.setItem(row, 4, QTableWidgetItem(car["model"]))
 
-            km_item = QTableWidgetItem(f"{car.get('kilometers', 0):,} km")
+            km_item = QTableWidgetItem(f"{car.get('kilometers', 0):,} {tr('km')}")
             km_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.cars_table.setItem(row, 5, km_item)
 
@@ -392,8 +506,9 @@ class CarsPage(QWidget):
             delete_btn.clicked.connect(lambda checked, c=car: self.delete_car_by_id(c["id"]))
             actions_layout.addWidget(delete_btn)
 
-            documents_btn = QPushButton("Documente")
-            documents_btn.setStyleSheet(theme.button("primary"))
+            documents_btn = QPushButton("📄")
+            documents_btn.setStyleSheet(theme.button_icon("edit"))
+            documents_btn.setToolTip(tr("Documents"))
             documents_btn.clicked.connect(lambda checked, c=car: self.open_car_documents(c))
             actions_layout.addWidget(documents_btn)
 
@@ -408,7 +523,7 @@ class CarsPage(QWidget):
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.cars_table.setColumnWidth(6, 215)
+        self.cars_table.setColumnWidth(6, 130)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
 
     def open_car_documents(self, car):
@@ -435,26 +550,48 @@ class CarsPage(QWidget):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             data = dialog.get_data()
             try:
-                add_car(
+                car_id = add_car(
                     data["client_id"],
                     data["plate_number"],
                     data["vin"],
                     data["model"],
                     data["kilometers"],
                 )
+                failed = self._attach_pending_documents(car_id, dialog.pending_documents)
                 self.load_data()
                 self.search_input.clear()
+                if failed:
+                    show_warning(
+                        self,
+                        tr("Invalid document"),
+                        tr("These documents could not be attached: {names}").format(
+                            names=", ".join(failed)
+                        ),
+                    )
             except Exception as e:
                 if "UNIQUE constraint failed" in str(e):
-                    show_warning(self, "Error", "A car with this VIN already exists.")
+                    show_warning(self, tr("Error"), tr("A car with this VIN already exists."))
                 else:
-                    show_critical(self, "Error", f"Failed to add car: {str(e)}")
+                    show_critical(
+                        self, tr("Error"), tr("Failed to add car: {error}").format(error=str(e))
+                    )
+
+    @staticmethod
+    def _attach_pending_documents(car_id: int, documents) -> list[str]:
+        """Attach queued documents to a new car; return the names that failed."""
+        failed = []
+        for name, path in documents:
+            try:
+                add_car_document(car_id, name, path)
+            except (ValueError, OSError, sqlite3.Error):
+                failed.append(name)
+        return failed
 
     def edit_car(self):
         """Open dialog to edit the selected car."""
         car = self.get_selected_car()
         if not car:
-            show_warning(self, "No Selection", "Please select a car to edit.")
+            show_warning(self, tr("No Selection"), tr("Please select a car to edit."))
             return
 
         dialog = CarDialog(self, car)
@@ -473,22 +610,29 @@ class CarsPage(QWidget):
                 self.filter_cars(self.search_input.text())
             except Exception as e:
                 if "UNIQUE constraint failed" in str(e):
-                    show_warning(self, "Error", "A car with this VIN already exists.")
+                    show_warning(self, tr("Error"), tr("A car with this VIN already exists."))
                 else:
-                    show_critical(self, "Error", f"Failed to update car: {str(e)}")
+                    show_critical(
+                        self, tr("Error"), tr("Failed to update car: {error}").format(error=str(e))
+                    )
 
     def delete_car(self):
         """Delete the selected car."""
         car = self.get_selected_car()
         if not car:
-            show_warning(self, "No Selection", "Please select a car to delete.")
+            show_warning(self, tr("No Selection"), tr("Please select a car to delete."))
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
-        msg_box.setText(f"Are you sure you want to delete {car['model']} ({car['plate_number']})?")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
+        msg_box.setText(
+            tr("Are you sure you want to delete {model} ({plate})?").format(
+                model=car["model"], plate=car["plate_number"]
+            )
+        )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())
@@ -523,9 +667,11 @@ class CarsPage(QWidget):
                 self.filter_cars(self.search_input.text())
             except Exception as e:
                 if "UNIQUE constraint failed" in str(e):
-                    show_warning(self, "Error", "A car with this VIN already exists.")
+                    show_warning(self, tr("Error"), tr("A car with this VIN already exists."))
                 else:
-                    show_critical(self, "Error", f"Failed to update car: {str(e)}")
+                    show_critical(
+                        self, tr("Error"), tr("Failed to update car: {error}").format(error=str(e))
+                    )
 
     def delete_car_by_id(self, car_id: int):
         """Delete a car by ID (used by row action buttons)."""
@@ -535,10 +681,15 @@ class CarsPage(QWidget):
             return
 
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
-        msg_box.setText(f"Are you sure you want to delete {car['model']} ({car['plate_number']})?")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
+        msg_box.setText(
+            tr("Are you sure you want to delete {model} ({plate})?").format(
+                model=car["model"], plate=car["plate_number"]
+            )
+        )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
 
         msg_box.setStyleSheet(theme.message_box_confirm())

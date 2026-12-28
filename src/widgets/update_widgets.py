@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from src.i18n import tr
 from src.services.updater import (
     DownloadResult,
     UpdateCheckError,
@@ -87,7 +88,7 @@ class UpdateCheckWorker(QThread):
             self.failed.emit(str(exc))
         except Exception as exc:  # pragma: no cover - defensive
             logger.exception("Unexpected error during update check")
-            self.failed.emit(f"Unexpected error: {exc}")
+            self.failed.emit(tr("Unexpected error: {error}").format(error=exc))
         else:
             self.finished_ok.emit(info)
 
@@ -146,7 +147,7 @@ class UpdateDownloadWorker(QThread):
             self.failed.emit(str(exc))
         except Exception as exc:  # pragma: no cover - defensive
             logger.exception("Unexpected error during update download")
-            self.failed.emit(f"Unexpected error: {exc}")
+            self.failed.emit(tr("Unexpected error: {error}").format(error=exc))
         else:
             self.finished_ok.emit(result)
 
@@ -173,7 +174,7 @@ class UpdateProgressDialog(QDialog):
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Downloading Neloaica v{info.version}")
+        self.setWindowTitle(tr("Downloading Neloaica v{version}").format(version=info.version))
         self.setModal(True)
         self.setMinimumWidth(460)
         # Match the rest of the app (white background, dark text,
@@ -190,7 +191,7 @@ class UpdateProgressDialog(QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
 
-        self._status = QLabel(f"Downloading version {info.version}...")
+        self._status = QLabel(tr("Downloading version {version}...").format(version=info.version))
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
 
@@ -200,6 +201,9 @@ class UpdateProgressDialog(QDialog):
         layout.addWidget(self._bar)
 
         self._buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        cancel_button = self._buttons.button(QDialogButtonBox.StandardButton.Cancel)
+        if cancel_button is not None:
+            cancel_button.setText(tr("Cancel"))
         self._buttons.rejected.connect(self._on_cancel_clicked)
         layout.addWidget(self._buttons)
 
@@ -235,14 +239,20 @@ class UpdateProgressDialog(QDialog):
             self._bar.setValue(done)
             percent = int(done * 100 / total)
             self._status.setText(
-                f"Downloading version {self._info.version}... {percent}% "
-                f"({_format_bytes(done)} / {_format_bytes(total)})"
+                tr("Downloading version {version}... {percent}% ({done} / {total})").format(
+                    version=self._info.version,
+                    percent=percent,
+                    done=_format_bytes(done),
+                    total=_format_bytes(total),
+                )
             )
         else:
             # Unknown total — keep the bar marquee-style but still
             # display the number of bytes received.
             self._status.setText(
-                f"Downloading version {self._info.version}... {_format_bytes(done)}"
+                tr("Downloading version {version}... {done}").format(
+                    version=self._info.version, done=_format_bytes(done)
+                )
             )
 
     def _on_finished_ok(self, result: DownloadResult) -> None:
@@ -254,7 +264,7 @@ class UpdateProgressDialog(QDialog):
         self.reject()
 
     def _on_cancel_clicked(self) -> None:
-        self._status.setText("Cancelling download...")
+        self._status.setText(tr("Cancelling download..."))
         self._buttons.button(QDialogButtonBox.StandardButton.Cancel).setEnabled(False)
         self._worker.request_cancel()
 

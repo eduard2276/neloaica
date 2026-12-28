@@ -2,7 +2,7 @@
 
 import logging
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -13,12 +13,21 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from src import __version__
-from src.database.models import get_receipt_number, get_tva, update_receipt_number, update_tva
+from src.database.models import (
+    get_language,
+    get_receipt_number,
+    get_tva,
+    update_language,
+    update_receipt_number,
+    update_tva,
+)
+from src.i18n import current_language, tr
 from src.services import create_backup
 from src.services.updater import (
     UpdateApplyError,
@@ -27,7 +36,8 @@ from src.services.updater import (
     Version,
 )
 from src.styles.theme_manager import ThemeManager
-from src.widgets import UpdateCheckWorker, UpdateProgressDialog
+from src.utils import localize_message_box
+from src.widgets import NoScrollComboBox, UpdateCheckWorker, UpdateProgressDialog
 
 logger = logging.getLogger(__name__)
 
@@ -49,18 +59,40 @@ class SettingsPage(QWidget):
 
     def init_ui(self):
         """Initialize the UI."""
-        layout = QVBoxLayout(self)
+        # Same structure as the receipt form: the content scrolls instead of
+        # being squeezed when the window is small.
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_area.setStyleSheet("""
+            QScrollArea {
+                border: none;
+                background-color: transparent;
+            }
+        """)
+        content_widget = QWidget()
+        scroll_area.setWidget(content_widget)
+        outer_layout.addWidget(scroll_area)
+
+        layout = QVBoxLayout(content_widget)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(20)
 
-        title = QLabel("Settings")
+        title = QLabel(tr("Settings"))
         title.setStyleSheet(self.theme.page_title())
         title.setAlignment(Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(title)
 
         # Settings Group - single group for all settings
-        settings_group = QGroupBox("Application Settings")
+        settings_group = QGroupBox(tr("Application Settings"))
         settings_group.setStyleSheet(self.theme.groupbox() + self.theme.form_label())
+        self._settings_group = settings_group
+        settings_group.installEventFilter(self)
+        self._quarter_widgets = []
 
         settings_form = QFormLayout()
         settings_form.setSpacing(15)
@@ -68,21 +100,26 @@ class SettingsPage(QWidget):
 
         # TVA input
         self.tva_input = QLineEdit()
-        self.tva_input.setPlaceholderText("e.g. 21.00")
+        self.tva_input.setPlaceholderText(tr("e.g. 21.00"))
         self.tva_input.setStyleSheet(self.theme.line_edit())
-        self.tva_input.setMaximumWidth(200)
         self._tva_updating = False
         self.tva_input.textChanged.connect(self.on_tva_text_changed)
-        settings_form.addRow("TVA (%):", self.tva_input)
+        settings_form.addRow(tr("TVA (%):"), self._quarter_field(self.tva_input))
 
         # Receipt Number input
         self.receipt_number_input = QLineEdit()
-        self.receipt_number_input.setPlaceholderText("e.g. 1")
+        self.receipt_number_input.setPlaceholderText(tr("e.g. 1"))
         self.receipt_number_input.setStyleSheet(self.theme.line_edit())
-        self.receipt_number_input.setMaximumWidth(200)
         self._receipt_number_updating = False
         self.receipt_number_input.textChanged.connect(self.on_receipt_number_text_changed)
-        settings_form.addRow("Receipt Number:", self.receipt_number_input)
+        settings_form.addRow(tr("Receipt Number:"), self._quarter_field(self.receipt_number_input))
+
+        # Display names stay English / Română so either language can be recognized.
+        self.language_combo = NoScrollComboBox()
+        self.language_combo.setStyleSheet(self.theme.combobox())
+        self.language_combo.addItem("English", "en")
+        self.language_combo.addItem("Română", "ro")
+        settings_form.addRow(tr("Language:"), self._quarter_field(self.language_combo))
 
         settings_group.setLayout(settings_form)
         layout.addWidget(settings_group)
@@ -92,7 +129,7 @@ class SettingsPage(QWidget):
         buttons_layout.setSpacing(10)
 
         # Edit button - visible when not editing
-        self.edit_button = QPushButton("Edit")
+        self.edit_button = QPushButton(tr("Edit"))
         self.edit_button.setStyleSheet(self.theme.button("success"))
         self.edit_button.setMinimumHeight(40)
         self.edit_button.setMaximumWidth(200)
@@ -100,7 +137,7 @@ class SettingsPage(QWidget):
         buttons_layout.addWidget(self.edit_button)
 
         # Save button - visible when editing
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setStyleSheet(self.theme.button("success"))
         self.save_button.setMinimumHeight(40)
         self.save_button.setMaximumWidth(200)
@@ -108,7 +145,7 @@ class SettingsPage(QWidget):
         buttons_layout.addWidget(self.save_button)
 
         # Cancel button - visible when editing
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setStyleSheet(self.theme.button("cancel"))
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.setMaximumWidth(200)
@@ -119,18 +156,18 @@ class SettingsPage(QWidget):
         layout.addLayout(buttons_layout)
 
         # Database Backup Section
-        backup_group = QGroupBox("Database Backup")
+        backup_group = QGroupBox(tr("Database Backup"))
         backup_group.setStyleSheet(self.theme.groupbox())
         backup_layout = QVBoxLayout()
         backup_layout.setSpacing(15)
 
-        backup_info = QLabel("Create a backup of your database to protect your data.")
+        backup_info = QLabel(tr("Create a backup of your database to protect your data."))
         backup_info.setStyleSheet(self.theme.info_label())
         backup_info.setWordWrap(True)
         backup_layout.addWidget(backup_info)
 
         backup_button_layout = QHBoxLayout()
-        backup_btn = QPushButton("💾 Create Backup Now")
+        backup_btn = QPushButton(tr("💾 Create Backup Now"))
         backup_btn.setStyleSheet(self.theme.button("primary"))
         backup_btn.setMinimumHeight(40)
         backup_btn.setMaximumWidth(250)
@@ -143,22 +180,24 @@ class SettingsPage(QWidget):
         layout.addWidget(backup_group)
 
         # Updates section -----------------------------------------------
-        updates_group = QGroupBox("Updates")
+        updates_group = QGroupBox(tr("Updates"))
         updates_group.setStyleSheet(self.theme.groupbox())
         updates_layout = QVBoxLayout()
         updates_layout.setSpacing(15)
 
-        self.current_version_label = QLabel(f"Current version: {__version__}")
+        self.current_version_label = QLabel(
+            tr("Current version: {version}").format(version=__version__)
+        )
         self.current_version_label.setStyleSheet(self.theme.info_label())
         updates_layout.addWidget(self.current_version_label)
 
-        self.update_status_label = QLabel("Click the button to check for updates.")
+        self.update_status_label = QLabel(tr("Click the button to check for updates."))
         self.update_status_label.setStyleSheet(self.theme.info_label())
         self.update_status_label.setWordWrap(True)
         updates_layout.addWidget(self.update_status_label)
 
         check_layout = QHBoxLayout()
-        self.check_update_button = QPushButton("🔄 Check for Updates")
+        self.check_update_button = QPushButton(tr("🔄 Check for Updates"))
         self.check_update_button.setStyleSheet(self.theme.button("primary"))
         self.check_update_button.setMinimumHeight(40)
         self.check_update_button.setMaximumWidth(250)
@@ -172,6 +211,27 @@ class SettingsPage(QWidget):
 
         layout.addStretch()
 
+    def _quarter_field(self, widget):
+        """Register a settings field to stay a quarter of the group, at a shared height."""
+        widget.setMinimumHeight(40)
+        widget.setMaximumWidth(self._QUARTER_FALLBACK_WIDTH)
+        self._quarter_widgets.append(widget)
+        return widget
+
+    _QUARTER_FALLBACK_WIDTH = 250
+
+    def _apply_quarter_width(self):
+        width = max(160, self._settings_group.width() // 4)
+        for widget in self._quarter_widgets:
+            widget.setMaximumWidth(width)
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt naming)
+        # React to the group's own resize: the page resizes before its layout has
+        # given the group its new width, so the page's resizeEvent would be one step behind.
+        if watched is self._settings_group and event.type() == QEvent.Type.Resize:
+            self._apply_quarter_width()
+        return super().eventFilter(watched, event)
+
     def showEvent(self, event):
         """Reload settings when the page is shown."""
         super().showEvent(event)
@@ -182,13 +242,27 @@ class SettingsPage(QWidget):
         """Toggle between editing and read-only mode."""
         self.tva_input.setReadOnly(not editing)
         self.receipt_number_input.setReadOnly(not editing)
+        # Keep the combo enabled (a disabled one renders grey) but ignore input when not editing.
+        self.language_combo.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, not editing
+        )
+        self.language_combo.setFocusPolicy(
+            Qt.FocusPolicy.StrongFocus if editing else Qt.FocusPolicy.NoFocus
+        )
 
+        # White fields while editing, grey (same shade for all three) when read-only.
         if editing:
             self.tva_input.setStyleSheet(self.theme.line_edit())
             self.receipt_number_input.setStyleSheet(self.theme.line_edit())
+            self.language_combo.setStyleSheet(self.theme.combobox())
         else:
             self.tva_input.setStyleSheet(self.theme.line_edit_readonly())
             self.receipt_number_input.setStyleSheet(self.theme.line_edit_readonly())
+            self.language_combo.setStyleSheet(
+                self.theme.combobox()
+                + "QComboBox { background-color: #e0e0e0; color: #7f8c8d; }"
+                + "QComboBox:focus { border-color: #bdc3c7; }"
+            )
 
         # Show/hide buttons
         self.edit_button.setVisible(not editing)
@@ -267,6 +341,10 @@ class SettingsPage(QWidget):
         self.receipt_number_input.setText(str(receipt_number))
         self._receipt_number_updating = False
 
+        language = get_language()
+        language_index = self.language_combo.findData(language)
+        self.language_combo.setCurrentIndex(language_index if language_index >= 0 else 0)
+
     def save_settings(self):
         """Save settings to database."""
         # Validate TVA
@@ -279,8 +357,10 @@ class SettingsPage(QWidget):
         if tva_value < 0 or tva_value > 100:
             msg = QMessageBox(self)
             msg.setIcon(QMessageBox.Icon.Warning)
-            msg.setWindowTitle("Validation Error")
-            msg.setText("TVA must be between 0 and 100.")
+            msg.setWindowTitle(tr("Validation Error"))
+            msg.setText(tr("TVA must be between 0 and 100."))
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            localize_message_box(msg)
             msg.setStyleSheet(self.theme.message_box_confirm())
             msg.exec()
             return
@@ -295,21 +375,33 @@ class SettingsPage(QWidget):
         if receipt_value < 1:
             msg = QMessageBox(self)
             msg.setIcon(QMessageBox.Icon.Warning)
-            msg.setWindowTitle("Validation Error")
-            msg.setText("Receipt number must be at least 1.")
+            msg.setWindowTitle(tr("Validation Error"))
+            msg.setText(tr("Receipt number must be at least 1."))
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            localize_message_box(msg)
             msg.setStyleSheet(self.theme.message_box_confirm())
             msg.exec()
             return
 
         update_tva(tva_value)
         update_receipt_number(receipt_value)
+        language = self.language_combo.currentData()
+        update_language(language)
         self.set_editing(False)
 
-        # Show success message
+        if language != current_language():
+            saved_text = tr(
+                "Settings have been saved. Restart the application to use the new language."
+            )
+        else:
+            saved_text = tr("Settings have been saved successfully!")
+
         msg = QMessageBox(self)
         msg.setIcon(QMessageBox.Icon.Information)
-        msg.setWindowTitle("Settings Saved")
-        msg.setText("Settings have been saved successfully!")
+        msg.setWindowTitle(tr("Settings Saved"))
+        msg.setText(saved_text)
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        localize_message_box(msg)
         msg.setStyleSheet(self.theme.message_box_confirm())
         msg.exec()
 
@@ -320,15 +412,23 @@ class SettingsPage(QWidget):
         if success:
             msg = QMessageBox(self)
             msg.setIcon(QMessageBox.Icon.Information)
-            msg.setWindowTitle("Backup Created")
-            msg.setText(f"Database backup created successfully!\n\nLocation:\n{backup_path}")
+            msg.setWindowTitle(tr("Backup Created"))
+            msg.setText(
+                tr("Database backup created successfully!\n\nLocation:\n{path}").format(
+                    path=backup_path
+                )
+            )
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            localize_message_box(msg)
             msg.setStyleSheet(self.theme.message_box_confirm())
             msg.exec()
         else:
             msg = QMessageBox(self)
             msg.setIcon(QMessageBox.Icon.Warning)
-            msg.setWindowTitle("Backup Failed")
-            msg.setText("Failed to create database backup. Please try again.")
+            msg.setWindowTitle(tr("Backup Failed"))
+            msg.setText(tr("Failed to create database backup. Please try again."))
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            localize_message_box(msg)
             msg.setStyleSheet(self.theme.message_box_confirm())
             msg.exec()
 
@@ -349,13 +449,15 @@ class SettingsPage(QWidget):
         if self._check_worker is not None and self._check_worker.isRunning():
             return
         self.check_update_button.setEnabled(False)
-        self.update_status_label.setText("Checking for updates...")
+        self.update_status_label.setText(tr("Checking for updates..."))
 
         try:
             orchestrator = self._orchestrator_factory()
         except Exception as exc:  # pragma: no cover - defensive
             logger.exception("Failed to build update orchestrator")
-            self._show_update_error(f"Could not start the update check: {exc}")
+            self._show_update_error(
+                tr("Could not start the update check: {error}").format(error=exc)
+            )
             self.check_update_button.setEnabled(True)
             return
 
@@ -404,42 +506,50 @@ class SettingsPage(QWidget):
         """Slot for ``UpdateCheckWorker.finished_ok``."""
         self.check_update_button.setEnabled(True)
         if info is None:
-            self.update_status_label.setText(f"You are on the latest version ({__version__}).")
+            self.update_status_label.setText(
+                tr("You are on the latest version ({version}).").format(version=__version__)
+            )
             return
 
         self.update_status_label.setText(
-            f"Version {info.version} is available (current: {__version__})."
+            tr("Version {version} is available (current: {current}).").format(
+                version=info.version, current=__version__
+            )
         )
         self._prompt_to_download(info)
 
     def _on_check_failed(self, message: str):
         """Slot for ``UpdateCheckWorker.failed``."""
         self.check_update_button.setEnabled(True)
-        self.update_status_label.setText("Update check failed. See details in the dialog.")
+        self.update_status_label.setText(tr("Update check failed. See details in the dialog."))
         self._show_update_error(
-            f"Could not check for updates:\n\n{message}\n\n"
-            "Check your internet connection and try again."
+            tr(
+                "Could not check for updates:\n\n{message}\n\n"
+                "Check your internet connection and try again."
+            ).format(message=message)
         )
 
     def _prompt_to_download(self, info: UpdateInfo):
         """Ask the user whether to download the new version."""
         msg = QMessageBox(self)
         msg.setIcon(QMessageBox.Icon.Question)
-        msg.setWindowTitle("Update Available")
-        text = (
-            f"Version {info.version} is available.\n"
-            f"Current version: {__version__}.\n\n"
+        msg.setWindowTitle(tr("Update Available"))
+        text = tr(
+            "Version {version} is available.\nCurrent version: {current}.\n\n"
             "Download it now? The app will need to restart at the end."
-        )
+        ).format(version=info.version, current=__version__)
         if info.mandatory:
-            text = "[Mandatory update]\n\n" + text
+            text = tr("[Mandatory update]") + "\n\n" + text
         msg.setText(text)
         msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg)
         msg.setDefaultButton(QMessageBox.StandardButton.Yes)
         msg.setStyleSheet(self.theme.message_box_confirm())
         if msg.exec() != QMessageBox.StandardButton.Yes:
             self.update_status_label.setText(
-                f"Version {info.version} is available but was not downloaded."
+                tr("Version {version} is available but was not downloaded.").format(
+                    version=info.version
+                )
             )
             return
 
@@ -454,15 +564,17 @@ class SettingsPage(QWidget):
         if result != QDialog.DialogCode.Accepted:
             error = dialog.error_message
             if error:
-                self.update_status_label.setText("Download failed.")
-                self._show_update_error(f"Update download failed:\n\n{error}")
+                self.update_status_label.setText(tr("Download failed."))
+                self._show_update_error(
+                    tr("Update download failed:\n\n{error}").format(error=error)
+                )
             else:
-                self.update_status_label.setText("Download was cancelled.")
+                self.update_status_label.setText(tr("Download was cancelled."))
             return
 
         download = dialog.download_result
         if download is None:  # pragma: no cover - defensive
-            self.update_status_label.setText("Download finished without a result.")
+            self.update_status_label.setText(tr("Download finished without a result."))
             return
 
         self._prompt_to_apply(download)
@@ -471,19 +583,23 @@ class SettingsPage(QWidget):
         """Ask the user whether to apply the freshly downloaded update."""
         msg = QMessageBox(self)
         msg.setIcon(QMessageBox.Icon.Question)
-        msg.setWindowTitle("Install Update?")
+        msg.setWindowTitle(tr("Install Update?"))
         msg.setText(
-            f"Version {download.info.version} has been downloaded.\n\n"
-            "The app needs to close to install it. "
-            "It will restart automatically at the end. Continue?"
+            tr(
+                "Version {version} has been downloaded.\n\n"
+                "The app needs to close to install it. "
+                "It will restart automatically at the end. Continue?"
+            ).format(version=download.info.version)
         )
         msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg)
         msg.setDefaultButton(QMessageBox.StandardButton.Yes)
         msg.setStyleSheet(self.theme.message_box_confirm())
         if msg.exec() != QMessageBox.StandardButton.Yes:
             self.update_status_label.setText(
-                f"Update {download.info.version} is staged at "
-                f"{download.path}. Click again to install it."
+                tr("Update {version} is staged at {path}. Click again to install it.").format(
+                    version=download.info.version, path=download.path
+                )
             )
             return
 
@@ -491,21 +607,23 @@ class SettingsPage(QWidget):
             self._orchestrator.apply(download)
         except UpdateApplyError as exc:
             logger.warning("Apply failed: %s", exc)
-            self.update_status_label.setText("Install failed.")
-            self._show_update_error(f"Update install failed:\n\n{exc}")
+            self.update_status_label.setText(tr("Install failed."))
+            self._show_update_error(tr("Update install failed:\n\n{error}").format(error=exc))
             return
 
         # The helper script is now waiting for THIS process to die so
         # it can swap directories. Closing the Qt event loop is the
         # cleanest way to do that.
-        self.update_status_label.setText("Closing the application to finalise the install...")
+        self.update_status_label.setText(tr("Closing the application to finalise the install..."))
         QApplication.instance().quit()
 
     def _show_update_error(self, message: str):
         msg = QMessageBox(self)
         msg.setIcon(QMessageBox.Icon.Warning)
-        msg.setWindowTitle("Updates")
+        msg.setWindowTitle(tr("Updates"))
         msg.setText(message)
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        localize_message_box(msg)
         msg.setStyleSheet(self.theme.message_box_confirm())
         msg.exec()
 

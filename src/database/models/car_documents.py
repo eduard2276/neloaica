@@ -7,6 +7,8 @@ from PIL import Image
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtPdf import QPdfDocument
 
+from src.i18n import tr
+
 from ..connection import DatabaseConnection
 
 MAX_DOCUMENT_SIZE = 10 * 1024 * 1024
@@ -38,22 +40,22 @@ def create_car_documents_table():
 def _document_name(name: str) -> str:
     name = name.strip()
     if not name:
-        raise ValueError("Introdu un nume pentru document.")
+        raise ValueError(tr("Enter a name for the document."))
     return name
 
 
 def _read_document(path: Path) -> tuple[str, bytes]:
     file_format = DOCUMENT_FORMATS.get(path.suffix.lower())
     if file_format is None:
-        raise ValueError("Alege un fișier PDF, JPG sau PNG.")
+        raise ValueError(tr("Choose a PDF, JPG, or PNG file."))
 
     with path.open("rb") as source:
         content = source.read(MAX_DOCUMENT_SIZE + 1)
     if len(content) > MAX_DOCUMENT_SIZE:
-        raise ValueError("Fișierul depășește limita de 10 MB.")
+        raise ValueError(tr("The file exceeds the 10 MB limit."))
     media_type, signatures = file_format
     if not content.startswith(signatures):
-        raise ValueError("Conținutul fișierului nu corespunde formatului ales.")
+        raise ValueError(tr("The file contents do not match the selected format."))
 
     if media_type == "application/pdf":
         buffer = QBuffer()
@@ -64,15 +66,20 @@ def _read_document(path: Path) -> tuple[str, bytes]:
         readable = pdf.status() == QPdfDocument.Status.Ready and pdf.pageCount() > 0
         pdf.close()
         if not readable:
-            raise ValueError("PDF-ul este deteriorat sau nu poate fi deschis.")
+            raise ValueError(tr("The PDF is damaged or cannot be opened."))
     else:
         try:
             with Image.open(BytesIO(content)) as picture:
                 picture.verify()
         except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
-            raise ValueError("Imaginea este deteriorată sau nu poate fi citită.") from exc
+            raise ValueError(tr("The image is damaged or cannot be read.")) from exc
 
     return media_type, content
+
+
+def validate_car_document(path: Path) -> None:
+    """Raise ValueError/OSError when the file cannot be attached as a car document."""
+    _read_document(path)
 
 
 def add_car_document(car_id: int, name: str, path: Path) -> int:

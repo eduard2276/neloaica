@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
 )
 
 from src.database.models.receipts import delete_receipt, get_all_receipts
+from src.i18n import tr
 from src.styles import theme
+from src.utils import localize_message_box
 from src.widgets import NoScrollComboBox
 
 from .receipt_form import ReceiptFormPage
@@ -52,7 +54,7 @@ class ReceiptsPage(QWidget):
         # --- Tab 0: Receipts list (pinned, not closable) ---
         self.list_page = QWidget()
         self._setup_list_page()
-        self.tab_widget.addTab(self.list_page, "📋 Receipts List")
+        self.tab_widget.addTab(self.list_page, f"📋 {tr('Receipts List')}")
 
         # Hide the close button on the pinned list tab
         self.tab_widget.tabBar().setTabButton(
@@ -67,7 +69,7 @@ class ReceiptsPage(QWidget):
         layout.setSpacing(20)
 
         header_layout = QHBoxLayout()
-        title = QLabel("🧾 Receipts")
+        title = QLabel(tr("🧾 Receipts"))
         title.setStyleSheet(theme.page_title())
         header_layout.addWidget(title)
         layout.addLayout(header_layout)
@@ -79,26 +81,26 @@ class ReceiptsPage(QWidget):
         toolbar_layout.addWidget(search_label)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search receipts by client name...")
+        self.search_input.setPlaceholderText(tr("Search receipts by client name..."))
         self.search_input.setStyleSheet(theme.search_input())
         self.search_input.textChanged.connect(self.filter_receipts)
         toolbar_layout.addWidget(self.search_input)
 
         toolbar_layout.addSpacing(20)
 
-        add_btn = QPushButton("➕ New Receipt")
+        add_btn = QPushButton(tr("➕ New Receipt"))
         add_btn.setStyleSheet(theme.button("success"))
         add_btn.clicked.connect(self.create_new_receipt)
         toolbar_layout.addWidget(add_btn)
 
-        self.filter_btn = QPushButton("🔽 Filters")
+        self.filter_btn = QPushButton(tr("🔽 Filters"))
         self.filter_btn.setStyleSheet(theme.button("gray"))
         self.filter_btn.clicked.connect(self.open_filter_dialog)
         toolbar_layout.addWidget(self.filter_btn)
 
         toolbar_layout.addSpacing(20)
 
-        sort_label = QLabel("Sort:")
+        sort_label = QLabel(tr("Sort:"))
         sort_label.setStyleSheet(
             "font-size: 13px; font-weight: bold; color: #555; margin-right: 2px;"
         )
@@ -113,7 +115,7 @@ class ReceiptsPage(QWidget):
             "Client: A to Z",
             "Client: Z to A",
         ]:
-            self.sort_combo.addItem(opt)
+            self.sort_combo.addItem(tr(opt), opt)
         self.sort_combo.setStyleSheet("""
             QComboBox {
                 background-color: #ffffff;
@@ -164,13 +166,13 @@ class ReceiptsPage(QWidget):
         self.receipts_table.setColumnCount(7)
         self.receipts_table.setHorizontalHeaderLabels(
             [
-                "ID",
-                "Client",
-                "Car",
-                "Date",
-                "Grand Total",
-                "Status",
-                "Actions",
+                tr("ID"),
+                tr("Client"),
+                tr("Car"),
+                tr("Date"),
+                tr("Grand Total"),
+                tr("Status"),
+                tr("Actions"),
             ]
         )
         self.receipts_table.doubleClicked.connect(self._on_table_double_click)
@@ -210,9 +212,12 @@ class ReceiptsPage(QWidget):
 
         # Sort according to the selected option in sort_combo.
         sort_text = (
-            self.sort_combo.currentText() if hasattr(self, "sort_combo") else "Date: Newest first"
+            self.sort_combo.currentData()
+            if hasattr(self, "sort_combo") and self.sort_combo.currentData()
+            else "Date: Newest first"
         )
 
+        # sort_text is the stored English option, never the translated label.
         if sort_text.startswith("Date:"):
             descending = sort_text == "Date: Newest first"
             invalid_sentinel = datetime.min if descending else datetime.max
@@ -268,7 +273,9 @@ class ReceiptsPage(QWidget):
             self.filter_indicator.setVisible(False)
             self.filter_btn.setStyleSheet(theme.button("gray"))
         else:
-            self.filter_indicator.setText(f"Filtering by status: {self.active_status_filter}")
+            self.filter_indicator.setText(
+                tr("Filtering by status: {status}").format(status=tr(self.active_status_filter))
+            )
             self.filter_indicator.setVisible(True)
             self.filter_btn.setStyleSheet(theme.button("primary"))
 
@@ -289,13 +296,13 @@ class ReceiptsPage(QWidget):
             self.receipts_table.setItem(row, 3, QTableWidgetItem(receipt.get("date", "")))
 
             grand_total = receipt.get("grand_total", 0.0)
-            total_item = QTableWidgetItem(f"{self._format_price(grand_total)} Lei")
+            total_item = QTableWidgetItem(f"{self._format_price(grand_total)} {tr('Lei')}")
             total_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.receipts_table.setItem(row, 4, total_item)
 
             status = receipt.get("status", "Ongoing")
             color = "#27ae60" if status == "Done" else "#e67e22"
-            status_label = QLabel(status)
+            status_label = QLabel(tr(status))
             status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             status_label.setStyleSheet(
                 f"color: {color}; font-weight: bold; font-size: 14px;"
@@ -311,13 +318,13 @@ class ReceiptsPage(QWidget):
 
             edit_btn = QPushButton("✏️")
             edit_btn.setStyleSheet(theme.button_icon("edit"))
-            edit_btn.setToolTip("Edit receipt")
+            edit_btn.setToolTip(tr("Edit receipt"))
             edit_btn.clicked.connect(lambda checked, rid=receipt_id: self.edit_receipt(rid))
             actions_layout.addWidget(edit_btn)
 
             delete_btn = QPushButton("🗑️")
             delete_btn.setStyleSheet(theme.button_icon("delete"))
-            delete_btn.setToolTip("Delete receipt")
+            delete_btn.setToolTip(tr("Delete receipt"))
             delete_btn.clicked.connect(
                 lambda checked, rid=receipt_id: self.delete_receipt_by_id(rid)
             )
@@ -367,12 +374,15 @@ class ReceiptsPage(QWidget):
         if receipt_id is not None:
             receipt = next((r for r in self.all_receipts if r["id"] == receipt_id), None)
             client_name = receipt.get("client_name", "") if receipt else ""
-            tab_title = f"Receipt #{receipt_id}"
             if client_name:
-                tab_title += f" - {client_name}"
+                tab_title = tr("Receipt #{receipt_id} - {client}").format(
+                    receipt_id=receipt_id, client=client_name
+                )
+            else:
+                tab_title = tr("Receipt #{receipt_id}").format(receipt_id=receipt_id)
             form.load_for_edit(receipt_id)
         else:
-            tab_title = "New Receipt"
+            tab_title = tr("New Receipt")
             form.load_for_new()
 
         tab_index = self.tab_widget.addTab(form, tab_title)
@@ -405,14 +415,15 @@ class ReceiptsPage(QWidget):
 
         if isinstance(widget, ReceiptFormPage) and widget.has_unsaved_changes:
             msg_box = QMessageBox(self)
-            msg_box.setWindowTitle("Unsaved Changes")
+            msg_box.setWindowTitle(tr("Unsaved Changes"))
             msg_box.setText(
-                "This receipt has unsaved changes.\n" "Are you sure you want to close it?"
+                tr("This receipt has unsaved changes.\nAre you sure you want to close it?")
             )
             msg_box.setIcon(QMessageBox.Icon.Warning)
             msg_box.setStandardButtons(
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
+            localize_message_box(msg_box)
             msg_box.setDefaultButton(QMessageBox.StandardButton.No)
             msg_box.setStyleSheet(theme.message_box_confirm())
             if msg_box.exec() != QMessageBox.StandardButton.Yes:
@@ -454,14 +465,17 @@ class ReceiptsPage(QWidget):
         if not receipt:
             return
 
-        client_name = receipt.get("client_name", "Unknown")
+        client_name = receipt.get("client_name", tr("Unknown"))
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Confirm Delete")
+        msg_box.setWindowTitle(tr("Confirm Delete"))
         msg_box.setText(
-            f"Are you sure you want to delete receipt #{receipt_id} " f"for {client_name}?"
+            tr("Are you sure you want to delete receipt #{receipt_id} for {client}?").format(
+                receipt_id=receipt_id, client=client_name
+            )
         )
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg_box)
         msg_box.setDefaultButton(QMessageBox.StandardButton.No)
         msg_box.setStyleSheet(theme.message_box_confirm())
 
@@ -502,7 +516,7 @@ class FilterDialog(QDialog):
 
     def __init__(self, parent=None, current_status: str = "All"):
         super().__init__(parent)
-        self.setWindowTitle("Filter Receipts")
+        self.setWindowTitle(tr("Filter Receipts"))
         self.setMinimumWidth(350)
         self.setStyleSheet(theme.dialog() + theme.line_edit_dialog())
         self._build_ui(current_status)
@@ -518,26 +532,26 @@ class FilterDialog(QDialog):
         self.status_combo = NoScrollComboBox()
         self.status_combo.setStyleSheet(theme.combobox())
         for option in self.STATUS_OPTIONS:
-            self.status_combo.addItem(option)
+            self.status_combo.addItem(tr(option), option)
         idx = (
             self.STATUS_OPTIONS.index(current_status)
             if current_status in self.STATUS_OPTIONS
             else 0
         )
         self.status_combo.setCurrentIndex(idx)
-        form_layout.addRow("Status:", self.status_combo)
+        form_layout.addRow(tr("Status:"), self.status_combo)
 
         layout.addLayout(form_layout)
 
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
 
-        clear_btn = QPushButton("Clear Filters")
+        clear_btn = QPushButton(tr("Clear Filters"))
         clear_btn.setStyleSheet(theme.button("cancel"))
         clear_btn.clicked.connect(self._clear_filters)
         btn_layout.addWidget(clear_btn)
 
-        apply_btn = QPushButton("Apply")
+        apply_btn = QPushButton(tr("Apply"))
         apply_btn.setStyleSheet(theme.button("primary"))
         apply_btn.clicked.connect(self.accept)
         btn_layout.addWidget(apply_btn)
@@ -551,4 +565,4 @@ class FilterDialog(QDialog):
 
     def get_selected_status(self) -> str:
         """Return the currently selected status option."""
-        return self.status_combo.currentText()
+        return self.status_combo.currentData()
