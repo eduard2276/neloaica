@@ -163,7 +163,9 @@ class CarDocumentsDialog(QDialog):
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(3, 190)
-        self.table.doubleClicked.connect(lambda index: self.open_document(self._row_id(index.row())))
+        self.table.doubleClicked.connect(
+            lambda index: self.open_document(self._row_id(index.row()))
+        )
         layout.addWidget(self.table)
 
         actions = QHBoxLayout()
