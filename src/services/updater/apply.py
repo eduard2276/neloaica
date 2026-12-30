@@ -48,7 +48,7 @@ import sys
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Optional, Sequence
 
 from src.paths import get_user_data_dir
@@ -225,6 +225,12 @@ class UpdateApplier:
         except zipfile.BadZipFile as exc:
             raise UpdateApplyError(
                 f"Update archive is corrupt: {plan.archive_path} ({exc})."
+            ) from exc
+        except (RuntimeError, NotImplementedError) as exc:
+            # zipfile signals password-protected entries and unsupported compression
+            # methods with these instead of BadZipFile.
+            raise UpdateApplyError(
+                f"Update archive cannot be extracted: {plan.archive_path} ({exc})."
             ) from exc
         except OSError as exc:
             raise UpdateApplyError(
@@ -602,6 +608,9 @@ def _safe_extract_zip(zf: zipfile.ZipFile, dest: Path) -> None:
     """
     dest_resolved = dest.resolve()
     for member in zf.infolist():
+        archive_path = PureWindowsPath(member.filename)
+        if archive_path.anchor or ".." in archive_path.parts:
+            raise UpdateApplyError(f"Archive contains an unsafe path: {member.filename!r}")
         target = (dest / member.filename).resolve()
         try:
             target.relative_to(dest_resolved)

@@ -170,6 +170,24 @@ class UpdateOrchestrator:
         self._last_download = result
         return result
 
+    def stage_local_archive(
+        self,
+        info: UpdateInfo,
+        source: Path,
+        *,
+        on_progress: Optional[ProgressCallback] = None,
+        cancel: Optional[CancelPredicate] = None,
+    ) -> DownloadResult:
+        """Stage a ZIP the user downloaded by hand, as if :meth:`download` had fetched it.
+
+        Caches the result in :attr:`last_download` so :meth:`apply` can follow.
+        """
+        result = self._downloader.stage_local_archive(
+            info, source, on_progress=on_progress, cancel=cancel
+        )
+        self._last_download = result
+        return result
+
     def apply(self, download: Optional[DownloadResult] = None) -> ApplyPlan:
         """Apply the archive (default: :attr:`last_download`).
 

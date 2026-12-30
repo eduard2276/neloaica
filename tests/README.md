@@ -1,7 +1,7 @@
 # Neloaica — Test Suite
 
 This folder contains the automated test suite for the Neloaica desktop
-application. As of the latest run there are **1383 tests (2 skipped), all passing**.
+application. As of the latest run there are **1551 tests (3 skipped), all passing**.
 
 The suite is layered to mirror `src/`:
 
@@ -45,6 +45,10 @@ tests/
 │
 ├── services/                       # Service layer — DB mocked
 │   ├── test_backup.py              # create / cleanup / list / restore / daily check
+│   ├── updater/                    # Auto-update pipeline
+│   │   ├── test_download_local_and_browser.py  # stage a local ZIP, browser fallback, TLS error detection
+│   │   ├── test_manual.py          # pre-flight checks for a hand-downloaded ZIP
+│   │   └── test_manual_edge_cases.py  # pre-flight vs real applier, encrypted / corrupt / unsafe ZIPs, copy failures
 │   └── excel/
 │       ├── test_export.py          # header fields, sections, receipt # increment
 │       ├── test_section_expansion.py     # defects + client-parts row inserts
@@ -65,6 +69,8 @@ tests/
     │   ├── test_cars_page.py       # CarDialog (plate / VIN / km) + UNIQUE VIN
     │   ├── test_settings_page.py   # TVA filter, receipt-# filter, save validation, language save
     │   ├── test_settings_layout.py # grey read-only fields, quarter-width fields, scroll area, combo
+    │   ├── test_settings_manual_update.py # "Install Update from ZIP" flow + browser-fallback guards
+    │   ├── test_settings_manual_update_edge_cases.py # same flow with the real applier + Romanian
     │   └── test_duplicate_guard.py # duplicate prevention across all catalog pages
     │
     └── receipts/                   # Receipt form + sub-widgets
@@ -290,6 +296,60 @@ updater and the other catalog pages (already covered above). Every row names the
 
 * Visual check of the grey / white fields, the "…" elision and the emoji action buttons on a real Windows display (offscreen Qt cannot judge colours or fonts).
 * Live behaviour of the native file chooser.
+
+### 7.6 Updater: browser fallback and manual ZIP install
+
+Scope: the TLS-failure browser fallback and the Settings → *Install Update from ZIP...* button.
+The worker / dialog tests call `run()` synchronously (no real `QThread`); the Settings tests use a
+real `UpdateOrchestrator` with `download_dir=tmp_path` and a mocked applier, so staging and hashing run for real.
+
+| Area | What must hold | Tests |
+| ---- | -------------- | ----- |
+| File-name version | `Neloaica-v1.2.3-windows.zip`, `Neloaica-1.2.3.zip` and `(1)` suffixes parse; names without a clean `X.Y.Z` do not | `services/updater/test_manual.py` |
+| Pre-flight | One error code per failure: missing file, no version in name, not newer than installed, not a ZIP, no `Neloaica.exe` (root or one wrapper folder only; case-insensitive; a directory named `Neloaica.exe` does not count) | `test_manual.py` |
+| Staging a local ZIP | Copy lands in the updates folder; source untouched; progress starts at 0 and ends at the total; cancel leaves no `.part` file and a missing source is refused; SHA-256 mismatch is refused and cleans up; no published hash means no check; uppercase digests accepted | `services/updater/test_download_local_and_browser.py::TestStageLocalArchive` |
+| Orchestrator | `stage_local_archive` caches `last_download` so `apply()` can follow | `TestOrchestratorStageLocalArchive` |
+| TLS detection | Only certificate-verification failures raise `UpdateCertificateError`; other network errors stay plain `UpdateDownloadError` | `TestCertificateDetection` |
+| Browser fallback | File appearing later is found; a half-written file is re-checked once complete; `Name (1).zip` and case differences match; unrelated ZIPs are ignored (corrupt / wrong-hash files: `test_download.py`); non-HTTPS / non-ZIP URL / malformed digest refused; cancel while waiting; missing folder; symlinks skipped | `TestBrowserFallbackExtra` |
+| Worker routing | Default mode downloads; browser mode waits in the given folder; local mode stages the file (and wins over browser); certificate errors use their own signal; cancel flag reaches the orchestrator | `widgets/test_update_widgets_manual_and_browser.py` |
+| Progress dialog | Local mode says *Preparing*, normal mode *Downloading*; success accepts and exposes the result; failure rejects with the message; a cancelled run leaves no error message; Cancel disables the button and requests cancel; closing while running cancels instead | same file |
+| Settings button | Button and tooltip exist; chooser limited to `*.zip`; cancelling the chooser does nothing | `ui/pages/test_settings_manual_update.py::TestButtonAndChooser` |
+| Rejected files | Each of the five reasons shows its own message, changes the status line, copies nothing and never calls the applier | `TestRejectedArchives` |
+| Verified install | Matching published hash: confirmation with *Yes* default, applier receives the staged copy, app quits; wrong hash blocks and leaves no copy; a published hash for a *different* version is not trusted | `TestVerifiedInstall` |
+| Unverified install | Warning icon with SHA-256, default button **No**; declining keeps the file staged and says where; accepting installs; the original is never modified; applier failure keeps the app open | `TestUnverifiedInstall` |
+| Cancelled copy | Status *cancelled*, no error box, nothing applied | `TestCancelledPreparation` |
+| Fallback guards | Missing / malformed SHA-256, `http://`, non-ZIP URL, no Downloads folder or a browser that cannot be opened: refused without opening the browser; failure message points to manual install | `TestBrowserFallbackGuards` |
+
+Two mutations were applied by hand to confirm the tests bite (both reverted): re-checking partially written
+browser files was disabled, and the unverified confirmation was changed to default to *Yes*. One test failed in each case.
+
+#### Edge cases (`test_manual_edge_cases.py`, `test_settings_manual_update_edge_cases.py`)
+
+The key property: **whatever the pre-flight check accepts, the real `UpdateApplier` must be able to install**, so
+13 archive layouts are run through both and must agree. This found, and the tests now guard, these defects:
+
+* A wrapper folder plus any loose file or folder next to it (e.g. macOS `__MACOSX`) passed the pre-flight check but
+  was refused by the applier after the user had confirmed. The pre-flight check now mirrors the applier's rules.
+* `../Neloaica.exe`, absolute and drive-letter entries were accepted up front and only refused later. They now get
+  their own message (`unsafe_contents`).
+* A password-protected ZIP made the applier raise a bare `RuntimeError` (unhandled in the UI). It is now refused
+  up front, and the applier also converts `RuntimeError` / `NotImplementedError` into `UpdateApplyError`.
+* `Neloaica-2026.12.30-v2.0.0.zip` was read as version 2026.12.30; a `v`-prefixed number now wins.
+* A directory named like the staged ZIP made `shutil.move` silently move the file *into* it; it is now an error, and
+  `OSError`s while storing the file are reported as `UpdateDownloadError`.
+
+Also covered: empty / zero-byte / folders-only ZIPs, `.ZIP` extension, unicode, spaces and `{}` in names, a long
+path with diacritics, permission denied and disk full while copying (no `.part` left, an earlier good copy survives),
+a ~5 MB copy in 64 KB chunks, a flipped byte that only the applier can detect (app stays open), choosing the
+staged copy again after declining, two versions in a row, a manifest entry without a hash (still *unverified*),
+an uppercase published hash, a file changed since the manifest, downgrades, and every rejection and the
+confirmation text in Romanian with no unformatted placeholders.
+
+Known, deliberately not handled: a name like `Neloaica-v2.0.0-rc1.zip` is read as `2.0.0` because the version
+scheme has no pre-release tag; extraction has no uncompressed-size limit (the source is trusted to be a release ZIP).
+
+Not automated: a real certificate failure behind a TLS-inspecting proxy, and the real browser writing into
+the Downloads folder.
 
 ---
 

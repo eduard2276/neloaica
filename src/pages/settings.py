@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -33,10 +34,13 @@ from src.database.models import (
 from src.i18n import current_language, tr
 from src.services import create_backup
 from src.services.updater import (
+    ManualArchiveError,
     UpdateApplyError,
+    UpdateChannel,
     UpdateInfo,
     UpdateOrchestrator,
     Version,
+    inspect_manual_archive,
 )
 from src.styles.theme_manager import ThemeManager
 from src.utils import localize_message_box
@@ -55,6 +59,7 @@ class SettingsPage(QWidget):
         # touched until the user clicks "Check for updates". Tests
         # inject a fake via ``set_update_orchestrator_factory``.
         self._orchestrator_factory = _default_orchestrator_factory
+        self._orchestrator = None
         self._check_worker = None
         self.init_ui()
         self.load_settings()
@@ -206,6 +211,16 @@ class SettingsPage(QWidget):
         self.check_update_button.setMaximumWidth(250)
         self.check_update_button.clicked.connect(self.on_check_update_clicked)
         check_layout.addWidget(self.check_update_button)
+
+        self.install_zip_button = QPushButton(tr("📦 Install Update from ZIP..."))
+        self.install_zip_button.setStyleSheet(self.theme.button("gray"))
+        self.install_zip_button.setMinimumHeight(40)
+        self.install_zip_button.setMaximumWidth(280)
+        self.install_zip_button.setToolTip(
+            tr("Choose an update ZIP you downloaded yourself from the Neloaica releases page.")
+        )
+        self.install_zip_button.clicked.connect(self.on_install_from_zip_clicked)
+        check_layout.addWidget(self.install_zip_button)
         check_layout.addStretch()
         updates_layout.addLayout(check_layout)
 
@@ -612,10 +627,156 @@ class SettingsPage(QWidget):
             self.update_status_label.setText(tr("Download failed."))
             self._show_update_error(
                 tr("Update download failed:\n\n{error}").format(error=dialog.error_message)
+                + "\n\n"
+                + tr(
+                    "You can also download the ZIP yourself and install it with "
+                    '"Install Update from ZIP...".'
+                )
             )
         else:
             self.update_status_label.setText(tr("Download was cancelled."))
         return True
+
+    # ------------------------------------------------------------------
+    # Manual install: the user downloaded the update ZIP themselves
+    # ------------------------------------------------------------------
+
+    def on_install_from_zip_clicked(self):
+        """Let the user pick a downloaded update ZIP and install it."""
+        start_dir = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DownloadLocation
+        )
+        filename, _ = QFileDialog.getOpenFileName(
+            self, tr("Choose the update ZIP"), start_dir or "", tr("Update archive (*.zip)")
+        )
+        if filename:
+            self.install_update_from_archive(Path(filename))
+
+    def install_update_from_archive(self, path: Path):
+        """Validate, stage and (after confirmation) install a hand-downloaded update ZIP."""
+        path = Path(path)
+        try:
+            orchestrator = self._ensure_orchestrator()
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.exception("Failed to build update orchestrator")
+            self._show_update_error(
+                tr("Could not start the update check: {error}").format(error=exc)
+            )
+            return
+
+        try:
+            archive = inspect_manual_archive(path, orchestrator.current_version)
+        except ManualArchiveError as exc:
+            self.update_status_label.setText(tr("The update file was not accepted."))
+            self._show_update_error(self._manual_archive_message(exc, path))
+            return
+
+        expected_sha256 = self._published_sha256(orchestrator, archive.version)
+        info = UpdateInfo(
+            version=archive.version,
+            channel=UpdateChannel.STABLE,
+            download_url=archive.path.resolve().as_uri(),
+            sha256=expected_sha256,
+        )
+        dialog = UpdateProgressDialog(orchestrator, info, parent=self, local_archive=archive.path)
+        dialog.start()
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.download_result is None:
+            if dialog.error_message:
+                self.update_status_label.setText(tr("The update file could not be prepared."))
+                self._show_update_error(
+                    tr("The update file could not be prepared:\n\n{error}").format(
+                        error=dialog.error_message
+                    )
+                )
+            else:
+                self.update_status_label.setText(tr("Installation was cancelled."))
+            return
+
+        self._prompt_to_install_manual(dialog.download_result, verified=expected_sha256 is not None)
+
+    def _ensure_orchestrator(self):
+        if self._orchestrator is None:
+            self._orchestrator = self._orchestrator_factory()
+        return self._orchestrator
+
+    @staticmethod
+    def _published_sha256(orchestrator, version):
+        """The manifest hash for ``version`` if a check already fetched it, else ``None``."""
+        info = getattr(orchestrator, "last_info", None)
+        if info is not None and info.sha256 and info.version == version:
+            return info.sha256
+        return None
+
+    @staticmethod
+    def _manual_archive_message(error: ManualArchiveError, path: Path) -> str:
+        reason = error.reason
+        if reason == "missing":
+            return tr("The file does not exist:\n{path}").format(path=path)
+        if reason == "no_version":
+            return tr(
+                'The version could not be read from the file name "{name}".\n\n'
+                "Keep the original name from the releases page, "
+                "for example Neloaica-v1.2.3-windows.zip."
+            ).format(name=path.name)
+        if reason == "not_newer":
+            return tr(
+                "This file is not newer than the installed version ({version}).\n\n"
+                "Choose a more recent update."
+            ).format(version=__version__)
+        if reason == "not_zip":
+            return tr('"{name}" is not a valid ZIP archive.').format(name=path.name)
+        if reason == "unsafe_contents":
+            return tr(
+                '"{name}" is password protected or contains files outside the install '
+                "folder, so it was not accepted."
+            ).format(name=path.name)
+        if reason == "no_executable":
+            return tr(
+                '"{name}" does not look like a Neloaica release '
+                "(Neloaica.exe is missing, or the folders are not laid out as expected)."
+            ).format(name=path.name)
+        return str(error)
+
+    def _prompt_to_install_manual(self, download, verified: bool):
+        """Final confirmation before the app closes and the update is installed."""
+        text = tr("Install version {version} from\n{filename}\n\nSHA-256: {sha256}\n\n").format(
+            version=download.info.version,
+            filename=download.path.name,
+            sha256=download.sha256,
+        )
+        if verified:
+            text += tr("The file matches the published release.")
+        else:
+            text += tr(
+                "Its authenticity could not be checked against the published release. "
+                "Continue only if you downloaded it yourself from the official "
+                "Neloaica releases page."
+            )
+        text += "\n\n" + tr(
+            "The app needs to close to install it. "
+            "It will restart automatically at the end. Continue?"
+        )
+
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Question if verified else QMessageBox.Icon.Warning)
+        msg.setWindowTitle(tr("Install Update?"))
+        msg.setText(text)
+        msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        localize_message_box(msg)
+        # An unverified file defaults to "No" so Enter cannot install it by accident.
+        msg.setDefaultButton(
+            QMessageBox.StandardButton.Yes if verified else QMessageBox.StandardButton.No
+        )
+        msg.setStyleSheet(self.theme.message_box_confirm())
+        if msg.exec() != QMessageBox.StandardButton.Yes:
+            self.update_status_label.setText(
+                tr("Update {version} is staged at {path}. Click again to install it.").format(
+                    version=download.info.version, path=download.path
+                )
+            )
+            return
+
+        self._apply_download(download)
 
     def _prompt_to_apply(self, download):
         """Ask the user whether to apply the freshly downloaded update."""

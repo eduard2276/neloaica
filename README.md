@@ -201,6 +201,7 @@ Neloaica/
 │   │       ├── check.py                  # UpdateChecker + manifest fetch (urllib) + env override
 │   │       ├── download.py               # UpdateDownloader (chunked HTTP, sha256, cancel, retry)
 │   │       ├── apply.py                  # UpdateApplier (stage, PowerShell helper, Scheduled Task)
+│   │       ├── manual.py                 # Pre-flight checks for a hand-downloaded update ZIP
 │   │       └── orchestrator.py           # UpdateOrchestrator facade (check → download → apply)
 │   │
 │   ├── styles/
@@ -222,7 +223,7 @@ Neloaica/
 │   ├── ci.yml                            # Lint + tests on push / PR (Windows + Linux)
 │   └── release.yml                       # Build PyInstaller exe, draft release, update manifest
 │
-├── tests/                                # 1383 tests (pytest)
+├── tests/                                # 1551 tests (pytest)
 │   ├── conftest.py
 │   ├── database/                         # Model-layer tests (in-memory SQLite)
 │   ├── services/                         # Backup, logging, Excel export, updater
@@ -379,6 +380,7 @@ Each car can hold documents (registration card, ITP, insurance, photos…).
 - Edit / Save / Cancel for the TVA percentage (validated, 0–100), the next receipt number and the interface language.
 - Same look as the receipt form: label followed by its field, each field one quarter of the group width (minimum 160 px) and the same height. Fields are **grey while read-only** and white while editing. The page scrolls instead of squeezing its content in a small window.
 - "Verifică actualizări" button — runs the full check / download / apply auto-update flow in the background (see [Auto-Update](#auto-update)).
+- "Instalează actualizarea din ZIP..." button — install an update ZIP you downloaded yourself (see [Manual install from a ZIP](#manual-install-from-a-zip)).
 - Displays the current application version (`src.__version__`).
 
 ### Dashboard
@@ -396,7 +398,9 @@ src/services/updater/
 ├── version.py        Version dataclass, parsing, ordering
 ├── schema.py         Manifest schema + UpdateInfo + UpdateChannel + error types
 ├── check.py          Fetch update-manifest.json, compare with current version
-├── download.py       Chunked HTTP download, sha256 verification, cancel + retry
+├── download.py       Chunked HTTP download, sha256 verification, cancel + retry,
+│                     browser-download fallback, staging of a hand-downloaded ZIP
+├── manual.py         Pre-flight checks for a hand-downloaded ZIP (name, version, contents)
 ├── apply.py          Stage archive, write PowerShell helper, spawn via Task Scheduler
 └── orchestrator.py   High-level facade: check → download → apply with caching
 ```
@@ -407,6 +411,20 @@ src/services/updater/
 2. The worker calls `UpdateOrchestrator.check()` which fetches `update-manifest.json` from the configured URL and returns an `UpdateInfo` (or `None` when up to date). The default manifest URL is `https://raw.githubusercontent.com/eduard2276/neloaica/main/update-manifest.json`. Override at runtime by setting `NELOAICA_UPDATE_MANIFEST_URL` (useful for testing branch-specific manifests).
 3. If a newer version is available, an `UpdateProgressDialog` opens and an `UpdateDownloadWorker` streams the release ZIP into `%LOCALAPPDATA%\Neloaica\updates\`, verifying the SHA-256 against the manifest as it goes.
 4. On a successful download, `UpdateApplier.apply()` extracts the archive into `updates\staging\Neloaica-v<X.Y.Z>\`, generates a self-contained PowerShell helper (`apply_update.ps1`) and hands it off to spawn.
+
+### Browser fallback (corporate TLS inspection)
+
+On networks that re-sign HTTPS traffic with a certificate Python does not trust, the in-app download fails with a certificate error. The updater never disables verification. Instead, when the manifest carries a SHA-256 and the URL is an `https://…zip`, it opens the release URL in the default browser and waits (up to 5 minutes, cancellable) for `Neloaica-v<X.Y.Z>-windows.zip` to appear in the Downloads folder. The file is copied, hashed against the manifest and only then offered for installation. If the browser saves somewhere else, or the wait times out, use the manual install below.
+
+### Manual install from a ZIP
+
+**Settings → Instalează actualizarea din ZIP...** installs an update you downloaded yourself from the releases page, with no network access from the app:
+
+1. Choose the ZIP (the chooser starts in your Downloads folder).
+2. The file is checked before anything is copied: it must exist, be a valid ZIP, carry a version in its name that is **newer** than the installed one (keep the original name, e.g. `Neloaica-v1.2.3-windows.zip`) and have a layout the installer accepts: `Neloaica.exe` at the root, or as the content of the **only** top-level folder (extra loose files or a second top-level folder, e.g. macOS `__MACOSX`, are refused). Password-protected archives and entries that would be written outside the install folder (`..`, absolute paths, drive letters) are refused. A rejected file explains why and changes nothing.
+3. The ZIP is copied into the updates folder (progress + Cancel); your original is left untouched.
+4. If a previous **Verifică actualizări** already fetched the manifest for the same version, the copy is verified against the published SHA-256 and a mismatch aborts. Otherwise the file is treated as **unverified**: the confirmation shows its SHA-256 next to a warning, and the default answer is *No*.
+5. After you confirm, the normal apply step runs (stage, close the app, swap, relaunch).
 
 ### Helper spawn strategy (Windows)
 
@@ -524,7 +542,7 @@ Pushing a tag named `v*.*.*` triggers `.github/workflows/release.yml`, which:
 
 - Installs the project with `pip install -e ".[dev]"`.
 - Black + isort + flake8 (lint must be clean — no informational mode).
-- `pytest` — currently **1383 tests, 2 skipped**, on both `ubuntu-latest` and `windows-latest`, with `QT_QPA_PLATFORM=offscreen` for headless Qt.
+- `pytest` — currently **1551 tests, 3 skipped**, on both `ubuntu-latest` and `windows-latest`, with `QT_QPA_PLATFORM=offscreen` for headless Qt.
 
 `.github/workflows/release.yml` runs only on `v*.*.*` tag pushes (see above).
 
@@ -713,7 +731,7 @@ flake8 src tests
 
 ## Testing
 
-- **1383 tests / 2 skipped** at the time of this writing.
+- **1551 tests / 3 skipped** at the time of this writing.
 - Vehicle documents, the Add Car flow, the Romanian interface and the Settings layout have dedicated suites — see the test plan in [`tests/README.md`](./tests/README.md#7-test-plan-vehicle-documents-language-settings).
 - Database tests run against an in-memory SQLite via the shared `tests/conftest.py` fixture.
 - UI tests use `pytest-qt` with `QT_QPA_PLATFORM=offscreen`.

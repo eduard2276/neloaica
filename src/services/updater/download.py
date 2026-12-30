@@ -20,6 +20,7 @@ matching the convention from :mod:`~src.services.updater.check`.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import logging
 import os
@@ -250,6 +251,53 @@ class UpdateDownloader:
             raise UpdateDownloadError(f"Cannot stage the browser download: {exc}") from exc
         raise UpdateDownloadError("No matching verified ZIP appeared in the Downloads folder.")
 
+    def stage_local_archive(
+        self,
+        info: UpdateInfo,
+        source: Path,
+        *,
+        on_progress: Optional[ProgressCallback] = None,
+        cancel: Optional[CancelPredicate] = None,
+    ) -> DownloadResult:
+        """Copy a ZIP the user downloaded by hand into :attr:`target_dir` and verify it.
+
+        The copy is hashed (never the original, which could change underneath us) and
+        compared with ``info.sha256`` when the manifest value is known. The source file
+        is only read, never moved or deleted.
+        """
+        source = Path(source)
+        destination = self.target_path_for(info)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            total = source.stat().st_size
+            fd, temp_name = tempfile.mkstemp(
+                prefix=".neloaica-manual-", suffix=".part", dir=str(destination.parent)
+            )
+        except OSError as exc:
+            raise UpdateDownloadError(f"Cannot read or stage {source}: {exc}") from exc
+        os.close(fd)
+        temp_path = Path(temp_name)
+
+        try:
+            copied = 0
+            if on_progress is not None:
+                on_progress(0, total)
+            with open(source, "rb") as reader, open(temp_path, "wb") as writer:
+                for chunk in iter(lambda: reader.read(self._chunk_size), b""):
+                    if cancel is not None and cancel():
+                        raise UpdateDownloadError(f"Cancelled by user at {copied} bytes.")
+                    writer.write(chunk)
+                    copied += len(chunk)
+                    if on_progress is not None:
+                        on_progress(copied, total)
+        except OSError as exc:
+            _silent_unlink(temp_path)
+            raise UpdateDownloadError(f"Cannot copy {source}: {exc}") from exc
+        except BaseException:
+            _silent_unlink(temp_path)
+            raise
+        return self._finish_download(info, temp_path, destination)
+
     def _finish_download(
         self, info: UpdateInfo, temp_path: Path, destination: Path
     ) -> DownloadResult:
@@ -280,6 +328,9 @@ class UpdateDownloader:
                 sha256=digest,
                 info=info,
             )
+        except OSError as exc:
+            _silent_unlink(temp_path)
+            raise UpdateDownloadError(f"Cannot store the update at {destination}: {exc}") from exc
         except Exception:
             _silent_unlink(temp_path)
             raise
@@ -376,6 +427,9 @@ def _atomic_replace(src: Path, dst: Path) -> None:
     # always is here because we put the temp file in the same
     # directory as the destination). ``shutil.move`` falls back to
     # copy+delete across drives so we prefer ``replace``.
+    if dst.is_dir():
+        # ``shutil.move`` would silently move the file *into* the directory.
+        raise IsADirectoryError(errno.EISDIR, "Destination is a directory", str(dst))
     try:
         src.replace(dst)
     except OSError:
@@ -399,5 +453,6 @@ __all__ = [
     "DownloadResult",
     "HttpOpener",
     "ProgressCallback",
+    "UpdateCertificateError",
     "UpdateDownloader",
 ]

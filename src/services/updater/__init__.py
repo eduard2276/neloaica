@@ -45,7 +45,19 @@ from .download import (
     DEFAULT_CHUNK_SIZE,
 )
 from .download import DEFAULT_TIMEOUT as DEFAULT_DOWNLOAD_TIMEOUT
-from .download import DownloadResult, HttpOpener, ProgressCallback, UpdateDownloader
+from .download import (
+    DownloadResult,
+    HttpOpener,
+    ProgressCallback,
+    UpdateCertificateError,
+    UpdateDownloader,
+)
+from .manual import (
+    ManualArchive,
+    ManualArchiveError,
+    inspect_manual_archive,
+    version_from_archive_name,
+)
 from .orchestrator import UpdateOrchestrator
 from .schema import (
     UpdateApplyError,
@@ -71,9 +83,12 @@ __all__ = [
     "HttpOpener",
     "MANIFEST_URL_ENV_VAR",
     "ManifestFetcher",
+    "ManualArchive",
+    "ManualArchiveError",
     "ProgressCallback",
     "UpdateApplier",
     "UpdateApplyError",
+    "UpdateCertificateError",
     "UpdateChannel",
     "UpdateCheckError",
     "UpdateChecker",
@@ -84,4 +99,6 @@ __all__ = [
     "UpdateOrchestrator",
     "Version",
     "default_manifest_url",
+    "inspect_manual_archive",
+    "version_from_archive_name",
 ]

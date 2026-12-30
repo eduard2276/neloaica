@@ -120,12 +120,14 @@ class UpdateDownloadWorker(QThread):
         parent: Optional[QObject] = None,
         *,
         browser_directory: Optional[Path] = None,
+        local_archive: Optional[Path] = None,
     ) -> None:
         super().__init__(parent)
         self._orchestrator = orchestrator
         self._info = info
         self._cancel_requested = False
         self._browser_directory = browser_directory
+        self._local_archive = local_archive
 
     def request_cancel(self) -> None:
         """Schedule cancellation; takes effect at the next chunk."""
@@ -140,7 +142,14 @@ class UpdateDownloadWorker(QThread):
 
     def run(self) -> None:
         try:
-            if self._browser_directory is None:
+            if self._local_archive is not None:
+                result = self._orchestrator.stage_local_archive(
+                    self._info,
+                    self._local_archive,
+                    on_progress=self._on_progress,
+                    cancel=self._is_cancelled,
+                )
+            elif self._browser_directory is None:
                 result = self._orchestrator.download(
                     self._info,
                     on_progress=self._on_progress,
@@ -188,9 +197,16 @@ class UpdateProgressDialog(QDialog):
         parent: Optional[QObject] = None,
         *,
         browser_directory: Optional[Path] = None,
+        local_archive: Optional[Path] = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(tr("Downloading Neloaica v{version}").format(version=info.version))
+        self._local = local_archive is not None
+        title = (
+            tr("Preparing Neloaica v{version}")
+            if self._local
+            else tr("Downloading Neloaica v{version}")
+        )
+        self.setWindowTitle(title.format(version=info.version))
         self.setModal(True)
         self.setMinimumWidth(460)
         # Match the rest of the app (white background, dark text,
@@ -213,6 +229,10 @@ class UpdateProgressDialog(QDialog):
             self._status.setText(
                 tr("Waiting for the verified ZIP in {folder}.").format(folder=browser_directory)
             )
+        elif local_archive is not None:
+            self._status.setText(
+                tr("Copying and verifying {file}...").format(file=Path(local_archive).name)
+            )
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
 
@@ -229,7 +249,11 @@ class UpdateProgressDialog(QDialog):
         layout.addWidget(self._buttons)
 
         self._worker = UpdateDownloadWorker(
-            orchestrator, info, parent=self, browser_directory=browser_directory
+            orchestrator,
+            info,
+            parent=self,
+            browser_directory=browser_directory,
+            local_archive=local_archive,
         )
         self._worker.progress.connect(self._on_progress)
         self._worker.finished_ok.connect(self._on_finished_ok)
@@ -262,8 +286,13 @@ class UpdateProgressDialog(QDialog):
                 self._bar.setRange(0, total)
             self._bar.setValue(done)
             percent = int(done * 100 / total)
+            template = (
+                tr("Preparing version {version}... {percent}% ({done} / {total})")
+                if self._local
+                else tr("Downloading version {version}... {percent}% ({done} / {total})")
+            )
             self._status.setText(
-                tr("Downloading version {version}... {percent}% ({done} / {total})").format(
+                template.format(
                     version=self._info.version,
                     percent=percent,
                     done=_format_bytes(done),

@@ -116,6 +116,68 @@ ROMANIAN = {
     "Downloading version {version}... {done}": "Se descarcă versiunea {version}... {done}",
     "Waiting for the verified ZIP in {folder}.": "Se așteaptă arhiva verificată în {folder}.",
     "Downloading the update in your browser...": "Se descarcă actualizarea în browser...",
+    "Preparing Neloaica v{version}": "Se pregătește Neloaica v{version}",
+    "Preparing version {version}... {percent}% ({done} / {total})": (
+        "Se pregătește versiunea {version}... {percent}% ({done} / {total})"
+    ),
+    "Copying and verifying {file}...": "Se copiază și se verifică {file}...",
+    "📦 Install Update from ZIP...": "📦 Instalează actualizarea din ZIP...",
+    "Choose an update ZIP you downloaded yourself from the Neloaica releases page.": (
+        "Alege un ZIP de actualizare descărcat de tine de pe pagina de versiuni Neloaica."
+    ),
+    "You can also download the ZIP yourself and install it with "
+    '"Install Update from ZIP...".': (
+        "Poți descărca singur arhiva ZIP și o poți instala cu "
+        "„Instalează actualizarea din ZIP...”."
+    ),
+    "Choose the update ZIP": "Alege arhiva ZIP de actualizare",
+    "Update archive (*.zip)": "Arhivă de actualizare (*.zip)",
+    "The update file was not accepted.": "Fișierul de actualizare nu a fost acceptat.",
+    "The update file could not be prepared.": "Fișierul de actualizare nu a putut fi pregătit.",
+    "The update file could not be prepared:\n\n{error}": (
+        "Fișierul de actualizare nu a putut fi pregătit:\n\n{error}"
+    ),
+    "Installation was cancelled.": "Instalarea a fost anulată.",
+    "The file does not exist:\n{path}": "Fișierul nu există:\n{path}",
+    'The version could not be read from the file name "{name}".\n\n'
+    "Keep the original name from the releases page, "
+    "for example Neloaica-v1.2.3-windows.zip.": (
+        "Versiunea nu a putut fi citită din numele fișierului „{name}”.\n\n"
+        "Păstrează numele original de pe pagina de versiuni, "
+        "de exemplu Neloaica-v1.2.3-windows.zip."
+    ),
+    "This file is not newer than the installed version ({version}).\n\n"
+    "Choose a more recent update.": (
+        "Acest fișier nu este mai nou decât versiunea instalată ({version}).\n\n"
+        "Alege o actualizare mai recentă."
+    ),
+    '"{name}" is not a valid ZIP archive.': "„{name}” nu este o arhivă ZIP validă.",
+    '"{name}" does not look like a Neloaica release '
+    "(Neloaica.exe is missing, or the folders are not laid out as expected).": (
+        "„{name}” nu pare o versiune Neloaica (lipsește Neloaica.exe sau folderele "
+        "nu sunt organizate cum trebuie)."
+    ),
+    '"{name}" is password protected or contains files outside the install folder, '
+    "so it was not accepted.": (
+        "„{name}” este protejat cu parolă sau conține fișiere în afara folderului de "
+        "instalare, deci nu a fost acceptat."
+    ),
+    "Install version {version} from\n{filename}\n\nSHA-256: {sha256}\n\n": (
+        "Instalezi versiunea {version} din\n{filename}\n\nSHA-256: {sha256}\n\n"
+    ),
+    "The file matches the published release.": "Fișierul corespunde versiunii publicate.",
+    "Its authenticity could not be checked against the published release. "
+    "Continue only if you downloaded it yourself from the official "
+    "Neloaica releases page.": (
+        "Autenticitatea nu a putut fi verificată față de versiunea publicată. "
+        "Continuă doar dacă l-ai descărcat chiar tu de pe pagina oficială "
+        "de versiuni Neloaica."
+    ),
+    "The app needs to close to install it. "
+    "It will restart automatically at the end. Continue?": (
+        "Aplicația trebuie să se închidă pentru instalare. "
+        "Se va reporni automat la final. Continui?"
+    ),
     "Cancelling download...": "Se anulează descărcarea...",
     "OK": "OK",
     "Yes": "Da",
