@@ -44,9 +44,12 @@ def add_client() -> int:
 
 @pytest.fixture
 def warnings(monkeypatch):
-    """Capture show_warning calls made from the cars page."""
+    """Capture show_warning calls made from the cars page and its documents section."""
     captured = []
     monkeypatch.setattr("src.pages.cars.show_warning", lambda *args: captured.append(args))
+    monkeypatch.setattr(
+        "src.pages.entity_documents.show_warning", lambda *args: captured.append(args)
+    )
     return captured
 
 
@@ -173,7 +176,9 @@ class TestAddCarDialogDocuments:
         dialog = CarDialog()
         qtbot.addWidget(dialog)
         critical = []
-        monkeypatch.setattr("src.pages.cars.show_critical", lambda *args: critical.append(args))
+        monkeypatch.setattr(
+            "src.pages.entity_documents.show_critical", lambda *args: critical.append(args)
+        )
         choose_file(monkeypatch, tmp_path / "missing.png")
         dialog.add_pending_document()
         assert dialog.pending_documents == []
@@ -494,7 +499,7 @@ class TestActionsColumn:
         dialog, car_id, first, second = two_documents
         warned = []
         monkeypatch.setattr(
-            "src.pages.car_documents.show_warning", lambda *args: warned.append(args)
+            "src.pages.entity_documents.show_warning", lambda *args: warned.append(args)
         )
         DatabaseConnection().execute("DELETE FROM car_documents WHERE id = ?", (first,))
         DatabaseConnection().commit()

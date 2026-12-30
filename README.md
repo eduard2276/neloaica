@@ -170,6 +170,7 @@ Neloaica/
 │   │       ├── __init__.py               # Aggregates all model functions
 │   │       ├── clients.py / cars.py / labor.py / parts.py / defects.py / employees.py
 │   │       ├── car_documents.py          # Vehicle documents (BLOB storage, validation, CRUD)
+│   │       ├── client_documents.py       # Client documents (same storage / validation as vehicles)
 │   │       ├── receipts.py               # Receipt CRUD with JSON-serialised sub-lists
 │   │       └── settings.py               # tva, receipt_number, language (singleton row)
 │   │
@@ -177,6 +178,8 @@ Neloaica/
 │   │   ├── __init__.py
 │   │   ├── clients.py / cars.py / labor.py / parts.py / defects.py / employees.py
 │   │   ├── car_documents.py              # Documents dialog (list, actions column, preview)
+│   │   ├── client_documents.py           # Client documents dialog (thin wrapper)
+│   │   ├── entity_documents.py           # Shared documents UI (dialogs, Add-dialog section)
 │   │   ├── settings.py                   # TVA, receipt number, language + Auto-update "Check for updates" button
 │   │   └── receipts/                     # Receipt builder subpackage
 │   │       ├── __init__.py
@@ -223,7 +226,7 @@ Neloaica/
 │   ├── ci.yml                            # Lint + tests on push / PR (Windows + Linux)
 │   └── release.yml                       # Build PyInstaller exe, draft release, update manifest
 │
-├── tests/                                # 1551 tests (pytest)
+├── tests/                                # 1574 tests (pytest)
 │   ├── conftest.py
 │   ├── database/                         # Model-layer tests (in-memory SQLite)
 │   ├── services/                         # Backup, logging, Excel export, updater
@@ -542,7 +545,7 @@ Pushing a tag named `v*.*.*` triggers `.github/workflows/release.yml`, which:
 
 - Installs the project with `pip install -e ".[dev]"`.
 - Black + isort + flake8 (lint must be clean — no informational mode).
-- `pytest` — currently **1551 tests, 3 skipped**, on both `ubuntu-latest` and `windows-latest`, with `QT_QPA_PLATFORM=offscreen` for headless Qt.
+- `pytest` — currently **1574 tests, 3 skipped**, on both `ubuntu-latest` and `windows-latest`, with `QT_QPA_PLATFORM=offscreen` for headless Qt.
 
 `.github/workflows/release.yml` runs only on `v*.*.*` tag pushes (see above).
 
@@ -731,7 +734,7 @@ flake8 src tests
 
 ## Testing
 
-- **1551 tests / 3 skipped** at the time of this writing.
+- **1574 tests / 3 skipped** at the time of this writing.
 - Vehicle documents, the Add Car flow, the Romanian interface and the Settings layout have dedicated suites — see the test plan in [`tests/README.md`](./tests/README.md#7-test-plan-vehicle-documents-language-settings).
 - Database tests run against an in-memory SQLite via the shared `tests/conftest.py` fixture.
 - UI tests use `pytest-qt` with `QT_QPA_PLATFORM=offscreen`.

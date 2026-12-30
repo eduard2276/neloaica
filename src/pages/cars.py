@@ -1,13 +1,9 @@
 """Cars page."""
 
-import sqlite3
-from pathlib import Path
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -15,7 +11,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,33 +26,20 @@ from src.database.models import (
 )
 from src.database.models.car_documents import add_car_document, validate_car_document
 from src.i18n import tr
-from src.pages.car_documents import AddCarDocumentDialog, CarDocumentsDialog
+from src.pages.car_documents import CarDocumentsDialog
+from src.pages.entity_documents import (  # noqa: F401 (ElidedLabel is re-exported)
+    ElidedLabel,
+    PendingDocumentsMixin,
+    attach_pending_documents,
+)
 from src.styles import theme
 from src.utils import localize_message_box, show_critical, show_warning
 
 
-class ElidedLabel(QLabel):
-    """Single-line label that shows "..." instead of growing when the text is too long."""
-
-    def __init__(self, text: str, parent=None):
-        super().__init__(parent)
-        self._full_text = text
-        self.setToolTip(text)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.setMinimumWidth(0)
-        self._elide()
-
-    def _elide(self):
-        metrics = self.fontMetrics()
-        self.setText(metrics.elidedText(self._full_text, Qt.TextElideMode.ElideRight, self.width()))
-
-    def resizeEvent(self, event):  # noqa: N802 (Qt naming)
-        super().resizeEvent(event)
-        self._elide()
-
-
-class CarDialog(QDialog):
+class CarDialog(PendingDocumentsMixin, QDialog):
     """Dialog for adding or editing a car."""
+
+    validate_document = staticmethod(validate_car_document)
 
     def __init__(self, parent=None, car=None):
         super().__init__(parent)
@@ -66,8 +48,7 @@ class CarDialog(QDialog):
         # Sort clients alphabetically by name
         self.clients.sort(key=lambda c: c["name"].lower())
         self._km_updating = False
-        self.pending_documents: list[tuple[str, Path]] = []
-        self.document_rows: list[QWidget] = []
+        self._init_pending_documents()
         self.setup_ui()
 
         if car:
@@ -146,78 +127,6 @@ class CarDialog(QDialog):
         button_layout.addWidget(save_btn)
 
         layout.addLayout(button_layout)
-
-    def _build_documents_section(self) -> QVBoxLayout:
-        section = QVBoxLayout()
-        section.setSpacing(8)
-        section.addWidget(QLabel(tr("Documents:")))
-
-        # One row per queued document: its name and its own delete button.
-        self.documents_layout = QVBoxLayout()
-        self.documents_layout.setSpacing(4)
-        section.addLayout(self.documents_layout)
-
-        row = QHBoxLayout()
-        add_btn = QPushButton(tr("Add document"))
-        add_btn.setStyleSheet(theme.button("success"))
-        add_btn.clicked.connect(self.add_pending_document)
-        row.addWidget(add_btn)
-        row.addStretch()
-        section.addLayout(row)
-        return section
-
-    def add_pending_document(self):
-        """Pick a file and queue it to be attached once the car is saved."""
-        filename, _ = QFileDialog.getOpenFileName(
-            self, tr("Choose a document"), "", tr("Documents (*.pdf *.jpg *.jpeg *.png)")
-        )
-        if not filename:
-            return
-        path = Path(filename)
-        try:
-            validate_car_document(path)
-        except ValueError as exc:
-            show_warning(self, tr("Invalid document"), str(exc))
-            return
-        except OSError:
-            show_critical(self, tr("Error"), tr("The document could not be attached."))
-            return
-
-        prompt = AddCarDocumentDialog(path.stem, self)
-        if prompt.exec() != QDialog.DialogCode.Accepted:
-            return
-        name = prompt.name.text().strip()
-        if not name:
-            show_warning(self, tr("Invalid document"), tr("Enter a name for the document."))
-            return
-        self.pending_documents.append((name, path))
-        self._add_document_row(f"{name} — {path.name}")
-
-    def _add_document_row(self, text: str):
-        row = QWidget()
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(8)
-
-        label = ElidedLabel(text)
-        label.setStyleSheet("color: #2c3e50; font-size: 14px;")
-        row_layout.addWidget(label, 1)
-
-        delete_btn = QPushButton("🗑️")
-        delete_btn.setStyleSheet(theme.button_icon("delete"))
-        delete_btn.setToolTip(tr("Delete"))
-        delete_btn.clicked.connect(lambda checked=False, r=row: self.remove_pending_document(r))
-        row_layout.addWidget(delete_btn)
-
-        self.document_rows.append(row)
-        self.documents_layout.addWidget(row)
-
-    def remove_pending_document(self, row: QWidget):
-        index = self.document_rows.index(row)
-        del self.document_rows[index]
-        del self.pending_documents[index]
-        self.documents_layout.removeWidget(row)
-        row.deleteLater()
 
     def on_km_text_changed(self, text):
         """Handle kilometers input change with formatting."""
@@ -579,13 +488,7 @@ class CarsPage(QWidget):
     @staticmethod
     def _attach_pending_documents(car_id: int, documents) -> list[str]:
         """Attach queued documents to a new car; return the names that failed."""
-        failed = []
-        for name, path in documents:
-            try:
-                add_car_document(car_id, name, path)
-            except (ValueError, OSError, sqlite3.Error):
-                failed.append(name)
-        return failed
+        return attach_pending_documents(add_car_document, car_id, documents)
 
     def edit_car(self):
         """Open dialog to edit the selected car."""

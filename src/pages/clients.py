@@ -22,17 +22,23 @@ from src.database.models import (
     get_all_clients,
     update_client,
 )
+from src.database.models.client_documents import add_client_document, validate_client_document
 from src.i18n import tr
+from src.pages.client_documents import ClientDocumentsDialog
+from src.pages.entity_documents import PendingDocumentsMixin, attach_pending_documents
 from src.styles import theme
 from src.utils import localize_message_box, show_warning
 
 
-class ClientDialog(QDialog):
+class ClientDialog(PendingDocumentsMixin, QDialog):
     """Dialog for adding or editing a client."""
+
+    validate_document = staticmethod(validate_client_document)
 
     def __init__(self, parent=None, client=None):
         super().__init__(parent)
         self.client = client
+        self._init_pending_documents()
         self.setup_ui()
 
         if client:
@@ -69,6 +75,11 @@ class ClientDialog(QDialog):
         form_layout.addRow(tr("Address:"), self.address_input)
 
         layout.addLayout(form_layout)
+
+        # Documents are attached when the client is created; existing clients use the
+        # Documents button in the clients table.
+        if self.client is None:
+            layout.addLayout(self._build_documents_section())
 
         # Buttons
         button_layout = QHBoxLayout()
@@ -248,6 +259,12 @@ class ClientsPage(QWidget):
             delete_btn.clicked.connect(lambda checked, c=client: self.delete_client_by_id(c["id"]))
             actions_layout.addWidget(delete_btn)
 
+            documents_btn = QPushButton("📄")
+            documents_btn.setStyleSheet(theme.button_icon("edit"))
+            documents_btn.setToolTip(tr("Documents"))
+            documents_btn.clicked.connect(lambda checked, c=client: self.open_client_documents(c))
+            actions_layout.addWidget(documents_btn)
+
             self.clients_table.setCellWidget(row, 4, actions_widget)
 
         # Set column widths
@@ -257,7 +274,10 @@ class ClientsPage(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        self.clients_table.setColumnWidth(4, 100)
+        self.clients_table.setColumnWidth(4, 130)
+
+    def open_client_documents(self, client):
+        ClientDocumentsDialog(client, self).exec()
 
     def get_selected_client(self):
         """Get the currently selected client."""
@@ -283,9 +303,23 @@ class ClientsPage(QWidget):
         dialog = ClientDialog(self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             data = dialog.get_data()
-            add_client(data["first_name"], data["last_name"], data["address"])
+            client_id = add_client(data["first_name"], data["last_name"], data["address"])
+            failed = self._attach_pending_documents(client_id, dialog.pending_documents)
             self.load_data()
             self.search_input.clear()
+            if failed:
+                show_warning(
+                    self,
+                    tr("Invalid document"),
+                    tr("These documents could not be attached: {names}").format(
+                        names=", ".join(failed)
+                    ),
+                )
+
+    @staticmethod
+    def _attach_pending_documents(client_id: int, documents) -> list[str]:
+        """Attach queued documents to a new client; return the names that failed."""
+        return attach_pending_documents(add_client_document, client_id, documents)
 
     def edit_client(self):
         """Open dialog to edit the selected client."""

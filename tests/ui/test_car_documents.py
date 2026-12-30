@@ -183,7 +183,7 @@ def test_edit_replace_and_confirm_delete(qtbot, tmp_path, monkeypatch):
     assert saved["content"] == replacement.read_bytes()
 
     replacement.write_bytes(b"invalid")
-    monkeypatch.setattr("src.pages.car_documents.show_warning", lambda *args: None)
+    monkeypatch.setattr("src.pages.entity_documents.show_warning", lambda *args: None)
     row_button(dialog, 0, "Edit").click()
     assert get_car_document(car_id, document_id) == saved
 
@@ -209,7 +209,9 @@ def test_invalid_attachment_from_dialog_keeps_list_empty(qtbot, tmp_path, monkey
 
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(source), ""))
     monkeypatch.setattr(AddCarDocumentDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr("src.pages.car_documents.show_warning", lambda *a: warnings.append(a[-1]))
+    monkeypatch.setattr(
+        "src.pages.entity_documents.show_warning", lambda *a: warnings.append(a[-1])
+    )
     dialog.attach_document()
     assert len(warnings) == 1
     assert dialog.table.rowCount() == 0

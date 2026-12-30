@@ -13,6 +13,7 @@ from .cars import (
     update_car,
     update_car_kilometers,
 )
+from .client_documents import create_client_documents_table
 from .clients import (
     add_client,
     create_clients_table,
@@ -168,6 +169,7 @@ __all__ = [
 def init_database():
     """Initialize all database tables."""
     create_clients_table()
+    create_client_documents_table()
     create_cars_table()
     create_car_documents_table()
     create_labor_table()

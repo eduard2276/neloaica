@@ -234,6 +234,8 @@ class LaborSectionWidget(QWidget):
         """Add a labor to the list."""
         # Create list item
         list_item = QListWidgetItem()
+        # Remember which labor this row shows so remove_labor() deletes the right one.
+        list_item.setData(Qt.ItemDataRole.UserRole, labor_id)
         self.labor_list.addItem(list_item)
 
         # Create widget for the item
@@ -287,12 +289,9 @@ class LaborSectionWidget(QWidget):
 
         self.selected_labor.remove(labor_id)
 
-        # Remove from list widget
+        # Remove the row that belongs to this labor (not simply the first one)
         for i in range(self.labor_list.count()):
-            item = self.labor_list.item(i)
-            item_widget = self.labor_list.itemWidget(item)
-            if item_widget:
-                # Check if this is the right item by looking for the labor in selected list
+            if self.labor_list.item(i).data(Qt.ItemDataRole.UserRole) == labor_id:
                 self.labor_list.takeItem(i)
                 break
 

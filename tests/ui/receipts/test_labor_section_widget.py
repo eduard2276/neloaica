@@ -63,6 +63,100 @@ class TestAddRemove:
         assert widget.get_selected_labor() == []
 
 
+class TestRemoveTheRightRow:
+    """Removing one of several labors must delete that row, not the first one."""
+
+    @staticmethod
+    def _add_all(widget):
+        for labor_id in (1, 2, 3):
+            index = widget.labor_combo.findData(labor_id)
+            widget.labor_combo.setCurrentIndex(index)
+
+    @staticmethod
+    def _row_texts(widget):
+        from PySide6.QtWidgets import QLabel
+
+        texts = []
+        for i in range(widget.labor_list.count()):
+            row = widget.labor_list.itemWidget(widget.labor_list.item(i))
+            texts.append(row.findChild(QLabel).text())
+        return texts
+
+    @staticmethod
+    def _delete_button(widget, row):
+        from PySide6.QtWidgets import QPushButton
+
+        return widget.labor_list.itemWidget(widget.labor_list.item(row)).findChild(QPushButton)
+
+    def test_rows_appear_in_the_order_they_were_added(self, widget):
+        self._add_all(widget)
+        assert self._row_texts(widget) == ["Oil change", "Brake replacement", "Wheel alignment"]
+
+    @pytest.mark.parametrize(
+        "row, expected_texts, expected_ids",
+        [
+            (0, ["Brake replacement", "Wheel alignment"], [2, 3]),
+            (1, ["Oil change", "Wheel alignment"], [1, 3]),
+            (2, ["Oil change", "Brake replacement"], [1, 2]),
+        ],
+    )
+    def test_clicking_a_rows_own_button_removes_that_row(
+        self, widget, row, expected_texts, expected_ids
+    ):
+        self._add_all(widget)
+        self._delete_button(widget, row).click()
+        assert self._row_texts(widget) == expected_texts
+        assert widget.get_selected_labor() == expected_ids
+
+    def test_removing_the_last_row_keeps_the_others(self, widget):
+        self._add_all(widget)
+        widget.remove_labor(3)
+        assert self._row_texts(widget) == ["Oil change", "Brake replacement"]
+
+    def test_removing_all_rows_one_by_one_from_the_middle_out(self, widget):
+        self._add_all(widget)
+        for labor_id, remaining in (
+            (2, ["Oil change", "Wheel alignment"]),
+            (3, ["Oil change"]),
+            (1, []),
+        ):
+            widget.remove_labor(labor_id)
+            assert self._row_texts(widget) == remaining
+        assert widget.get_selected_labor() == []
+        assert widget.labor_list.count() == 0
+
+    def test_removed_labor_returns_to_the_combo_and_can_be_added_again(self, widget):
+        self._add_all(widget)
+        widget.remove_labor(2)
+        assert widget.labor_combo.findData(2) != -1
+        widget.labor_combo.setCurrentIndex(widget.labor_combo.findData(2))
+        assert self._row_texts(widget) == ["Oil change", "Wheel alignment", "Brake replacement"]
+        # The re-added row is bound to its own id too.
+        self._delete_button(widget, 2).click()
+        assert self._row_texts(widget) == ["Oil change", "Wheel alignment"]
+
+    def test_signal_reports_the_remaining_ids(self, widget):
+        self._add_all(widget)
+        captured = []
+        widget.labor_changed.connect(lambda ids, total: captured.append(list(ids)))
+        self._delete_button(widget, 1).click()
+        assert captured[-1] == [1, 3]
+
+    def test_rows_stay_bound_after_the_catalog_is_reloaded(self, widget):
+        self._add_all(widget)
+        with patch("src.pages.receipts.labor_section.get_all_labor", return_value=list(_LABOR)):
+            widget.load_data(restore_state=True)
+        self._delete_button(widget, 1).click()
+        assert self._row_texts(widget) == ["Oil change", "Wheel alignment"]
+
+    def test_rows_loaded_with_set_data_remove_correctly(self, widget):
+        with patch("src.pages.receipts.labor_section.get_all_labor", return_value=list(_LABOR)):
+            widget.set_data([1, 2, 3], 100.0)
+        self._delete_button(widget, 0).click()
+        assert self._row_texts(widget) == ["Brake replacement", "Wheel alignment"]
+        assert widget.get_total_labor_cost() == pytest.approx(100.0)
+
+
 # ===========================================================================
 # TestCostFormatting
 # ===========================================================================

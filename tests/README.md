@@ -1,7 +1,7 @@
 # Neloaica — Test Suite
 
 This folder contains the automated test suite for the Neloaica desktop
-application. As of the latest run there are **1551 tests (3 skipped), all passing**.
+application. As of the latest run there are **1574 tests (3 skipped), all passing**.
 
 The suite is layered to mirror `src/`:
 
@@ -63,6 +63,7 @@ tests/
     ├── test_theme.py               # ThemeManager singleton + style generators
     ├── test_car_documents.py       # vehicle documents: attach / preview / save copy / edit / delete
     ├── test_car_documents_flows.py # Add Car flow, actions column, Romania time, ElidedLabel, ro labels
+    ├── test_client_documents.py    # client documents: model, dialog, Clients table button, Add Client flow
     │
     ├── pages/                      # Catalog CRUD pages
     │   ├── test_clients_page.py    # ClientDialog validation + page filtering
@@ -193,6 +194,8 @@ touching the real working tree.
 | `src/i18n.py`                                     | `unit/test_i18n.py`, `ui/receipts/test_receipts_romanian.py` |
 | `src/database/models/car_documents.py`            | `ui/test_car_documents.py`, `ui/test_car_documents_flows.py` |
 | `src/pages/car_documents.py`                      | `ui/test_car_documents.py`, `ui/test_car_documents_flows.py` |
+| `src/database/models/client_documents.py`         | `ui/test_client_documents.py` |
+| `src/pages/client_documents.py`, `src/pages/entity_documents.py` | `ui/test_client_documents.py`, `ui/test_car_documents*.py` |
 | `src/utils.py`                                    | `ui/test_utils.py`                                        |
 | `src/widgets/combo_box.py`                        | `ui/test_widgets.py`                                      |
 | `src/styles/theme_manager.py`, `styles/colors.py` | `ui/test_theme.py`                                        |
