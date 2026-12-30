@@ -80,9 +80,9 @@ ROMANIAN = {
     ),
     "Update Available": "Actualizare disponibilă",
     "Version {version} is available.\nCurrent version: {current}.\n\n"
-    "Download it now? The app will need to restart at the end.": (
+    "Download and install it now? The app will restart at the end.": (
         "Versiunea {version} este disponibilă.\nVersiune curentă: {current}.\n\n"
-        "O descarci acum? Aplicația va trebui repornită la final."
+        "Descarci și instalezi acum? Aplicația se va reporni la final."
     ),
     "[Mandatory update]": "[Actualizare obligatorie]",
     "Version {version} is available but was not downloaded.": (
@@ -114,6 +114,8 @@ ROMANIAN = {
         "Se descarcă versiunea {version}... {percent}% ({done} / {total})"
     ),
     "Downloading version {version}... {done}": "Se descarcă versiunea {version}... {done}",
+    "Waiting for the verified ZIP in {folder}.": "Se așteaptă arhiva verificată în {folder}.",
+    "Downloading the update in your browser...": "Se descarcă actualizarea în browser...",
     "Cancelling download...": "Se anulează descărcarea...",
     "OK": "OK",
     "Yes": "Da",

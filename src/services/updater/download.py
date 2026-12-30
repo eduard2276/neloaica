@@ -23,13 +23,17 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import shutil
+import ssl
 import tempfile
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, ContextManager, Iterator, Optional, Protocol
 from urllib.error import URLError
+from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 from src.paths import get_user_data_dir
@@ -37,6 +41,11 @@ from src.paths import get_user_data_dir
 from .schema import UpdateDownloadError, UpdateInfo
 
 logger = logging.getLogger(__name__)
+
+
+class UpdateCertificateError(UpdateDownloadError):
+    """The updater rejected the HTTPS certificate presented during download."""
+
 
 DEFAULT_TIMEOUT = 30.0  # seconds
 DEFAULT_CHUNK_SIZE = 64 * 1024  # 64 KiB
@@ -173,9 +182,80 @@ class UpdateDownloader:
             ) from exc
 
         temp_path = self._stream_to_temp(info, destination.parent, on_progress, cancel)
+        return self._finish_download(info, temp_path, destination)
+
+    def wait_for_browser_download(
+        self,
+        info: UpdateInfo,
+        directory: Path,
+        *,
+        cancel: Optional[CancelPredicate] = None,
+        timeout: float = 300,
+    ) -> DownloadResult:
+        """Stage a matching, verified copy from the browser's Downloads folder."""
+        url = urlsplit(info.download_url)
+        filename = unquote(url.path.rsplit("/", 1)[-1])
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or not filename.lower().endswith(".zip")
+            or not info.sha256
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", info.sha256)
+        ):
+            raise UpdateDownloadError("Browser downloads require an HTTPS ZIP and a SHA-256 hash.")
+        stem = re.escape(filename[:-4])
+        candidate_name = re.compile(rf"{stem}(?: ?\(\d+\))?\.zip", re.IGNORECASE)
+        checked = {}
+        deadline = time.monotonic() + timeout
+        destination = self.target_path_for(info)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(
+                prefix=".neloaica-browser-", dir=destination.parent
+            ) as scratch:
+                copy = Path(scratch) / "update.zip"
+                while time.monotonic() < deadline:
+                    if cancel is not None and cancel():
+                        raise UpdateDownloadError("Browser download cancelled.")
+                    if directory.is_dir():
+                        candidates = directory.iterdir()
+                    else:
+                        candidates = ()
+                    for candidate in candidates:
+                        if not candidate_name.fullmatch(candidate.name) or candidate.is_symlink():
+                            continue
+                        try:
+                            if not candidate.is_file():
+                                continue
+                            stat = candidate.stat()
+                            fingerprint = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+                            if checked.get(candidate) == fingerprint:
+                                continue
+                            with candidate.open("rb") as source, copy.open("wb") as target:
+                                for chunk in iter(lambda: source.read(self._chunk_size), b""):
+                                    if cancel is not None and cancel():
+                                        raise UpdateDownloadError("Browser download cancelled.")
+                                    target.write(chunk)
+                            checked[candidate] = fingerprint
+                        except OSError:
+                            # The browser may still be writing or renaming the file.
+                            continue
+                        if _hash_file(copy) == info.sha256.lower():
+                            if cancel is not None and cancel():
+                                raise UpdateDownloadError("Browser download cancelled.")
+                            return self._finish_download(info, copy, destination)
+                        _silent_unlink(copy)
+                    time.sleep(0.25)
+        except OSError as exc:
+            raise UpdateDownloadError(f"Cannot stage the browser download: {exc}") from exc
+        raise UpdateDownloadError("No matching verified ZIP appeared in the Downloads folder.")
+
+    def _finish_download(
+        self, info: UpdateInfo, temp_path: Path, destination: Path
+    ) -> DownloadResult:
         try:
             digest = _hash_file(temp_path)
-            if info.sha256 is not None and digest != info.sha256:
+            if info.sha256 is not None and digest != info.sha256.lower():
                 raise UpdateDownloadError(
                     f"SHA-256 mismatch for {info.download_url}: "
                     f"expected {info.sha256}, got {digest}."
@@ -246,7 +326,12 @@ class UpdateDownloader:
                             on_progress(downloaded, total)
         except URLError as exc:
             _silent_unlink(temp_path)
-            raise UpdateDownloadError(f"Cannot download {info.download_url}: {exc}") from exc
+            error_type = (
+                UpdateCertificateError
+                if isinstance(exc.reason, ssl.SSLCertVerificationError)
+                else UpdateDownloadError
+            )
+            raise error_type(f"Cannot download {info.download_url}: {exc}") from exc
         except OSError as exc:
             _silent_unlink(temp_path)
             raise UpdateDownloadError(

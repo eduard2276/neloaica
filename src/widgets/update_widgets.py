@@ -25,6 +25,7 @@ What it exposes:
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
@@ -45,6 +46,7 @@ from src.services.updater import (
     UpdateInfo,
     UpdateOrchestrator,
 )
+from src.services.updater.download import UpdateCertificateError
 from src.styles.theme_manager import ThemeManager
 
 logger = logging.getLogger(__name__)
@@ -108,6 +110,7 @@ class UpdateDownloadWorker(QThread):
 
     progress = Signal(int, int)  # bytes_done, total_or_minus_one
     finished_ok = Signal(object)  # DownloadResult
+    certificate_failed = Signal(str)
     failed = Signal(str)
 
     def __init__(
@@ -115,11 +118,14 @@ class UpdateDownloadWorker(QThread):
         orchestrator: UpdateOrchestrator,
         info: UpdateInfo,
         parent: Optional[QObject] = None,
+        *,
+        browser_directory: Optional[Path] = None,
     ) -> None:
         super().__init__(parent)
         self._orchestrator = orchestrator
         self._info = info
         self._cancel_requested = False
+        self._browser_directory = browser_directory
 
     def request_cancel(self) -> None:
         """Schedule cancellation; takes effect at the next chunk."""
@@ -134,11 +140,19 @@ class UpdateDownloadWorker(QThread):
 
     def run(self) -> None:
         try:
-            result = self._orchestrator.download(
-                self._info,
-                on_progress=self._on_progress,
-                cancel=self._is_cancelled,
-            )
+            if self._browser_directory is None:
+                result = self._orchestrator.download(
+                    self._info,
+                    on_progress=self._on_progress,
+                    cancel=self._is_cancelled,
+                )
+            else:
+                result = self._orchestrator.downloader.wait_for_browser_download(
+                    self._info, self._browser_directory, cancel=self._is_cancelled
+                )
+        except UpdateCertificateError as exc:
+            logger.warning("Update certificate verification failed: %s", exc)
+            self.certificate_failed.emit(str(exc))
         except UpdateDownloadError as exc:
             logger.warning("Update download failed: %s", exc)
             self.failed.emit(str(exc))
@@ -172,6 +186,8 @@ class UpdateProgressDialog(QDialog):
         orchestrator: UpdateOrchestrator,
         info: UpdateInfo,
         parent: Optional[QObject] = None,
+        *,
+        browser_directory: Optional[Path] = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Downloading Neloaica v{version}").format(version=info.version))
@@ -186,12 +202,17 @@ class UpdateProgressDialog(QDialog):
         self._info = info
         self._download_result: Optional[DownloadResult] = None
         self._error: Optional[str] = None
+        self.certificate_error = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
 
         self._status = QLabel(tr("Downloading version {version}...").format(version=info.version))
+        if browser_directory is not None:
+            self._status.setText(
+                tr("Waiting for the verified ZIP in {folder}.").format(folder=browser_directory)
+            )
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
 
@@ -207,10 +228,13 @@ class UpdateProgressDialog(QDialog):
         self._buttons.rejected.connect(self._on_cancel_clicked)
         layout.addWidget(self._buttons)
 
-        self._worker = UpdateDownloadWorker(orchestrator, info, parent=self)
+        self._worker = UpdateDownloadWorker(
+            orchestrator, info, parent=self, browser_directory=browser_directory
+        )
         self._worker.progress.connect(self._on_progress)
         self._worker.finished_ok.connect(self._on_finished_ok)
         self._worker.failed.connect(self._on_failed)
+        self._worker.certificate_failed.connect(self._on_certificate_failed)
 
     # ---------------------------------------------------------------
     # Public API
@@ -259,14 +283,25 @@ class UpdateProgressDialog(QDialog):
         self._download_result = result
         self.accept()
 
+    def _on_certificate_failed(self, message: str) -> None:
+        self.certificate_error = True
+        self._on_failed(message)
+
     def _on_failed(self, message: str) -> None:
-        self._error = message
-        self.reject()
+        if self._buttons.button(QDialogButtonBox.StandardButton.Cancel).isEnabled():
+            self._error = message
+        super().reject()
 
     def _on_cancel_clicked(self) -> None:
         self._status.setText(tr("Cancelling download..."))
         self._buttons.button(QDialogButtonBox.StandardButton.Cancel).setEnabled(False)
         self._worker.request_cancel()
+
+    def reject(self) -> None:
+        if self._worker.isRunning():
+            self._on_cancel_clicked()
+        else:
+            super().reject()
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         # If the user closes the window directly, behave like Cancel

@@ -8,6 +8,7 @@ to per-test ``tmp_path``.
 from __future__ import annotations
 
 import hashlib
+import ssl
 from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
@@ -22,6 +23,7 @@ from src.services.updater import (
     UpdateDownloadError,
     UpdateInfo,
 )
+from src.services.updater.download import UpdateCertificateError
 
 # ===========================================================================
 # Helpers
@@ -404,3 +406,56 @@ class TestAtomicReplace:
         UpdateDownloader(target_dir=tmp_path, opener=_make_opener(payload)).download(info)
         leftovers = [p for p in tmp_path.rglob("*") if p.is_file() and p.suffix == ".part"]
         assert leftovers == []
+
+
+def test_certificate_failure_is_distinguished_from_other_download_errors(tmp_path):
+    error = ssl.SSLCertVerificationError("certificate has expired")
+    downloader = UpdateDownloader(target_dir=tmp_path, opener=_opener_raising(URLError(error)))
+
+    with pytest.raises(UpdateCertificateError):
+        downloader.download(_info("2.0.0"))
+    assert not list(tmp_path.iterdir())
+
+
+def test_browser_stages_only_the_matching_verified_copy(tmp_path):
+    incoming = tmp_path / "Downloads"
+    incoming.mkdir()
+    target = tmp_path / "staging"
+    payload = b"expected release bytes"
+    (incoming / "Neloaica-vX.zip").write_bytes(b"old or unverified")
+    verified = incoming / "Neloaica-vX (1).zip"
+    verified.write_bytes(payload)
+    info = _info("2.0.0", sha256=_sha256_of(payload))
+
+    result = UpdateDownloader(target_dir=target).wait_for_browser_download(
+        info, incoming, timeout=1
+    )
+
+    assert result.path.parent == target
+    assert result.path.read_bytes() == payload
+    assert verified.read_bytes() == payload
+    assert list(target.iterdir()) == [result.path]
+
+
+def test_browser_ignores_partial_and_corrupt_files_and_times_out(tmp_path):
+    incoming = tmp_path / "Downloads"
+    incoming.mkdir()
+    target = tmp_path / "staging"
+    (incoming / "Neloaica-vX.zip.crdownload").write_bytes(b"expected")
+    (incoming / "Neloaica-vX.zip").write_bytes(b"corrupt")
+    info = _info("2.0.0", sha256=_sha256_of(b"expected"))
+
+    with pytest.raises(UpdateDownloadError, match="No matching verified ZIP"):
+        UpdateDownloader(target_dir=target).wait_for_browser_download(info, incoming, timeout=0.1)
+    assert not list(target.iterdir())
+
+
+def test_browser_download_requires_digest_and_supports_cancellation(tmp_path):
+    downloader = UpdateDownloader(target_dir=tmp_path / "staging")
+    with pytest.raises(UpdateDownloadError, match="SHA-256"):
+        downloader.wait_for_browser_download(_info("2.0.0"), tmp_path)
+    with pytest.raises(UpdateDownloadError, match="cancelled"):
+        downloader.wait_for_browser_download(
+            _info("2.0.0", sha256="a" * 64), tmp_path, cancel=lambda: True
+        )
+    assert not list(downloader.target_dir.iterdir())

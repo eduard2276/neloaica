@@ -323,6 +323,35 @@ class TestCheckButtonHasUpdate:
         orch.apply.assert_not_called()
         assert "failed" in page.update_status_label.text().lower()
 
+    def test_certificate_failure_opens_browser_and_applies_verified_result(self, page, tmp_path):
+        info = _info("9.9.9", sha256="a" * 64)
+        result = _download_result(info=info)
+        orch = MagicMock()
+        page._orchestrator = orch
+        direct = MagicMock()
+        direct.exec.return_value = QDialog.DialogCode.Rejected
+        direct.error_message = "certificate expired"
+        direct.certificate_error = True
+        browser = MagicMock()
+        browser.exec.return_value = QDialog.DialogCode.Accepted
+        browser.download_result = result
+
+        with (
+            patch(
+                "src.pages.settings.UpdateProgressDialog", side_effect=[direct, browser]
+            ) as dialog,
+            patch("src.pages.settings.QStandardPaths.writableLocation", return_value=str(tmp_path)),
+            patch("src.pages.settings.QDesktopServices.openUrl", return_value=True) as open_url,
+            patch.object(QApplication, "instance") as app,
+        ):
+            page._start_download(info)
+
+        assert open_url.call_args.args[0].toString() == info.download_url
+        assert dialog.call_args.kwargs["browser_directory"] == tmp_path
+        browser.start.assert_called_once()
+        orch.apply.assert_called_once_with(result)
+        app.return_value.quit.assert_called_once()
+
     def test_apply_failure_surfaces_in_status(self, page, qtbot):
         info = _info("9.9.9")
         result = _download_result(info=info)

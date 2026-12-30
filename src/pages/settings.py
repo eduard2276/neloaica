@@ -1,8 +1,11 @@
 """Settings page."""
 
 import logging
+import re
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QStandardPaths, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -536,7 +539,7 @@ class SettingsPage(QWidget):
         msg.setWindowTitle(tr("Update Available"))
         text = tr(
             "Version {version} is available.\nCurrent version: {current}.\n\n"
-            "Download it now? The app will need to restart at the end."
+            "Download and install it now? The app will restart at the end."
         ).format(version=info.version, current=__version__)
         if info.mandatory:
             text = tr("[Mandatory update]") + "\n\n" + text
@@ -563,6 +566,8 @@ class SettingsPage(QWidget):
 
         if result != QDialog.DialogCode.Accepted:
             error = dialog.error_message
+            if error and dialog.certificate_error is True and self._start_browser_download(info):
+                return
             if error:
                 self.update_status_label.setText(tr("Download failed."))
                 self._show_update_error(
@@ -578,6 +583,39 @@ class SettingsPage(QWidget):
             return
 
         self._prompt_to_apply(download)
+
+    def _start_browser_download(self, info: UpdateInfo) -> bool:
+        url = QUrl(info.download_url)
+        directory = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DownloadLocation
+        )
+        if (
+            not directory
+            or not info.sha256
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", info.sha256)
+            or not url.isValid()
+            or url.scheme() != "https"
+            or not url.host()
+            or not url.fileName().lower().endswith(".zip")
+            or not QDesktopServices.openUrl(url)
+        ):
+            return False
+
+        self.update_status_label.setText(tr("Downloading the update in your browser..."))
+        dialog = UpdateProgressDialog(
+            self._orchestrator, info, parent=self, browser_directory=Path(directory)
+        )
+        dialog.start()
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.download_result is not None:
+            self._apply_download(dialog.download_result)
+        elif dialog.error_message:
+            self.update_status_label.setText(tr("Download failed."))
+            self._show_update_error(
+                tr("Update download failed:\n\n{error}").format(error=dialog.error_message)
+            )
+        else:
+            self.update_status_label.setText(tr("Download was cancelled."))
+        return True
 
     def _prompt_to_apply(self, download):
         """Ask the user whether to apply the freshly downloaded update."""
@@ -603,6 +641,9 @@ class SettingsPage(QWidget):
             )
             return
 
+        self._apply_download(download)
+
+    def _apply_download(self, download):
         try:
             self._orchestrator.apply(download)
         except UpdateApplyError as exc:
